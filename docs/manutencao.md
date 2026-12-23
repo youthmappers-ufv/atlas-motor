@@ -51,7 +51,7 @@ Se um dado pessoal entrou num repositório público (commit, issue, PR):
 
 - **Overpass fora do ar ou lento:** o motor tenta os servidores de `[overpass]` em ordem. Se um servidor sair do ar de vez, atualize a lista no `modelo-local/atlas.toml` (municípios novos) e avise os municípios.
 - **Minutos de Actions:** repositórios públicos não têm limite; os privados (canário) dividem 2.000 minutos por mês na organização. Acompanhe em *Settings* > *Billing* da organização.
-- **Quarto ou TinyTeX quebrou no CI:** a versão do Quarto é fixada nos workflows do motor; atualizar é uma versão de correção do motor, testada no canário.
+- **Quarto ou TinyTeX quebrou no CI:** a versão do Quarto é fixada nos workflows do motor; atualizar é uma versão de correção do motor, testada no canário. A publicação já tenta instalar o TinyTeX quatro vezes; se todas falharem, o site no ar não muda, e basta rodar a publicação de novo.
 - **Pages fora do ar:** veja *Settings* > *Pages* do município e a aba *Actions*; republique com o botão *Run workflow* do *Publicar atlas*.
 
 ## Encerrar ou transferir
