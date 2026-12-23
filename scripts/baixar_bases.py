@@ -18,6 +18,7 @@ Bases (todas públicas, de órgãos federais; nada é copiado delas para o OpenS
            nunca são gravadas: a localização delas não deve ser divulgada.
   bc250    Base Cartográfica Contínua 1:250.000 (IBGE): os cursos d'água com nome. Comparação
            por nomes (Hidrografia).
+  cnuc     Unidades de conservação ativas (MMA). Comparação por nomes (Meio ambiente).
   uf       Contorno do estado, para o encarte de localização dos mapas: do IBGE no Brasil; fora
            dele, do OpenStreetMap (municipio.regiao_osm no atlas.toml).
   perfil   População do município: IBGE no Brasil; Wikidata nos demais países (prancha 1).
@@ -722,6 +723,46 @@ def base_bc250(local: Path, config: dict, de_novo: bool) -> str:
     return f"bc250: {len(nomes)} cursos d'água com nome"
 
 
+# ---------------------------------------------------------------- Unidades de conservação (MMA, CNUC)
+URL_CNUC = "https://geoservicos.inde.gov.br/geoserver/MMA/ows"
+CAMADA_CNUC, EDICAO_CNUC = "MMA:cnuc_26_07_31", "julho de 2026"
+
+
+def base_cnuc(local: Path, config: dict, de_novo: bool) -> str:
+    """Unidades de conservação ativas com área no município. Sem nenhuma, a base é gravada vazia:
+    a prancha diz que a consulta foi feita, em vez de parecer que falta carregar."""
+    from comum import IndiceDeBordas, area_dentro_m2
+    s, o, n, l = config["municipio"]["bbox"]
+    consulta = urllib.parse.urlencode({
+        "service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": CAMADA_CNUC, "srsName": "EPSG:4326",
+        "outputFormat": "application/json", "bbox": f"{o},{s},{l},{n},EPSG:4326"})
+    with abrir(f"{URL_CNUC}?{consulta}") as r:
+        resposta = json.load(r)["features"]
+    indice, feicoes, linhas = IndiceDeBordas(ler_limite(local)), [], []
+    for f in resposta:
+        p, g = f["properties"], f["geometry"]
+        nome = " ".join((p.get("nome_uc") or "").split())
+        ha = area_dentro_m2(g, indice) / 10_000 if g else 0
+        if not nome or p.get("situacao") != "Ativo" or ha < 0.5:      # menos que isso é erro de divisa
+            continue
+        linhas.append([p.get("cd_cnuc") or "", nome, p.get("categoria") or "", p.get("esfera") or "", round(ha, 1)])
+        leves = [[[[r7(x), r7(y)] for x, y, *_ in simplificar(anel, 0.0001)] for anel in pol] for pol in poligonos_de(g)]
+        leves = [pol for pol in leves if len(pol[0]) >= 4]
+        feicoes.append({"type": "Feature", "properties": {"nome": nome}, "geometry": {"type": "MultiPolygon", "coordinates": leves}})
+    pasta = local / "dados" / "oficiais" / "cnuc"
+    gravar_geojson(pasta / "unidades.geojson", feicoes)
+    gravar_csv(pasta / "unidades.csv", ["codigo_cnuc", "unidade", "categoria", "esfera", "hectares"], sorted(linhas, key=lambda i: i[1]))
+    gravar_fonte(pasta, {
+        "nome": f"Cadastro Nacional de Unidades de Conservação (CNUC, {EDICAO_CNUC})", "orgao": "MMA",
+        "url": "https://dados.mma.gov.br/dataset/unidadesdeconservacao", "data_acesso": date.today(), "licenca": "Creative Commons Atribuição",
+        "arquivo": "unidades.csv", "comparacao": "nomes", "geometrias": "unidades.geojson", "assunto": "unidades-de-conservacao",
+        "filtro_osm": ["boundary=protected_area|national_park", "leisure=nature_reserve"],
+        "observacao": (f"{len(linhas)} unidades ativas com área no município, baixadas do serviço WFS do MMA (INDE) por baixar_bases.py. "
+                       "Contorno simplificado; área calculada dentro do limite do município."),
+    }, {"nome": "unidade", "km": "hectares"})
+    return f"cnuc: {len(linhas)} unidades de conservação no município"
+
+
 # ---------------------------------------------------------------- Perfil do município
 AGREGADOS = "https://servicodados.ibge.gov.br/api/v3/agregados"
 
@@ -915,7 +956,7 @@ def base_worldcover(local: Path, config: dict, de_novo: bool) -> str:
 
 # Bases e os países em que valem (None: qualquer um). A ordem importa: cnefe usa os setores.
 BASES = {"cnes": base_cnes, "setores": base_setores, "cnefe": base_cnefe, "faces": base_faces, "suas": base_suas,
-         "bc250": base_bc250, "pam": base_pam, "aneel": base_aneel, "uf": base_uf, "perfil": base_perfil, "worldcover": base_worldcover}
+         "bc250": base_bc250, "cnuc": base_cnuc, "pam": base_pam, "aneel": base_aneel, "uf": base_uf, "perfil": base_perfil, "worldcover": base_worldcover}
 MUNDIAIS = ("uf", "perfil", "worldcover")
 PAISES = {nome: (None if nome in MUNDIAIS else ("BR",)) for nome in BASES}
 

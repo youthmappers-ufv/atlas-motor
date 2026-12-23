@@ -19,7 +19,7 @@ As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renum
 
 ## v0.16.0 — em preparação
 
-**Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py` (sem `--base`, baixa todas as bases do país) e confira o resultado antes do commit. Sem as bases novas, as pranchas de Hidrografia, Área rural, Cultura e Comércio avisam que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`.
+**Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py` (sem `--base`, baixa todas as bases do país) e confira o resultado antes do commit. Sem as bases novas, as pranchas de Meio ambiente, Hidrografia, Área rural, Cultura e Comércio avisam que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`. Releia também os textos das pranchas 6 e 8: água e estradas saíram delas (veja *Pranchas*).
 
 **Qualquer cidade do mundo**
 
@@ -33,6 +33,7 @@ As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renum
 **Bases novas, todas por download automático**
 
 - `bc250` (IBGE): cursos d'água com nome, comparados por nome na Hidrografia.
+- `cnuc` (MMA): unidades de conservação com área no município, comparadas por nome no Meio ambiente. Sem nenhuma, a prancha diz que a base foi consultada e não tem itens ali.
 - `cnefe`: além dos endereços, contagens de estabelecimentos agropecuários, religiosos e de outras finalidades por setor censitário, para Área rural, Cultura e Comércio.
 - `perfil`: população (IBGE no Brasil, Wikidata nos demais países) para o quadro do município na prancha 1.
 - `pam` (IBGE) e `worldcover` (ESA, mundial): área plantada por cultura e cobertura do solo por satélite, ao lado da área já desenhada no OpenStreetMap, em Uso do solo.
@@ -44,8 +45,13 @@ As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renum
 - Classes de cor em quase todos os temas, para áreas, linhas e pontos, no PDF e no site. A legenda só traz as classes que aparecem, e a prancha ganhou uma tabela de objetos por classe. Uma regra `"!name"` casa quando a etiqueta falta.
 - A legenda saiu de cima do mapa para uma faixa abaixo dele. Os nomes não se sobrepõem mais, os símbolos encolhem quando são muitos, a escala usa números redondos e municípios compridos cabem na página.
 
+- **Pavimento** (Sistema viário): mapa e tabela de vias pavimentadas, sem pavimento e sem informação. É uma *vista*, um mapa a mais com outras classes, que qualquer tema pode ter (`[[tema.vista]]`).
+- **Densidade** (Edificações): objetos por km², em quadrículas (`densidade = true`).
+- **Gráfico de área por classe** (Uso do solo): satélite e OpenStreetMap lado a lado; sem a base do satélite, só o OpenStreetMap.
+
 **Pranchas**
 
+- **Sem repetição.** As estradas saíram da Área rural (ficam no Sistema viário), e rios, nascentes e represas saíram do Meio ambiente (ficam na Hidrografia, e ao fundo do mapa como referência). As áreas úmidas ficam só no Meio ambiente. Logradouros mede a extensão com nome, e não mais o pavimento. A regra é `excluir`, no catálogo; vale também para retratos antigos, então a série de *O mapa em números* continua comparável. **Os totais dessas pranchas mudam.**
 - Partes novas: perfil do município, objetos por classe, "O que falta mapear", quadros de contexto, conferência em campo e calendário de eventos (as duas últimas, dos CSVs em `dados/curados/`). Sem dado, a parte não aparece.
 - Prancha nova nasce com um texto-modelo (`_gerado/<tema>/abertura.md`), marcado como não conferido até a equipe registrar `revisado = "AAAA-MM-DD"` no `temas.toml`.
 - Nas comparações por setor, setores sem itens nas duas fontes saíram da tabela, e a conta de setores abaixo da metade considera só os que têm itens na base.

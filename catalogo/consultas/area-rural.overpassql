@@ -1,6 +1,5 @@
-// Prancha 8 — Área rural: estradas vicinais, comunidades rurais e equipamentos rurais.
+// Prancha 8 — Área rural: comunidades, localidades, fazendas e sítios (estradas: prancha 2).
 (
-  way({{bbox}})[highway~"^(unclassified|track)$"];
   node({{bbox}})[place~"^(hamlet|isolated_dwelling|locality|farm)$"];
   nwr({{bbox}})[place=farm];
   nwr({{bbox}})[landuse=farmyard];

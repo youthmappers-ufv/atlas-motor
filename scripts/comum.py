@@ -54,6 +54,10 @@ class Tema:
     cobra_nome: bool = False       # o objeto do tema costuma ter nome: a falta dele é lacuna
     texto: str = ""                # abertura da prancha (texto-modelo)
     revisado: str = ""             # data em que a equipe conferiu o texto-modelo (AAAA-MM-DD)
+    excluir: tuple = ()            # regras do que fica de fora, por já estar em outra prancha
+    fundo_agua: bool = False       # desenha a hidrografia ao fundo do mapa, como referência
+    densidade: bool = False        # mapa a mais: objetos por km², em quadrículas
+    vistas: tuple = ()             # mapas a mais, com outras classes: (id, título, classes)
     classes: tuple = ()            # classes de cor do mapa: (rótulo, cor, regras); ver classe_do_objeto
 
     def classe(self, tags: dict) -> tuple[str, str] | None:
@@ -75,6 +79,10 @@ MAPAS = ("pontos", "linhas", "areas")
 INDICADORES = ("servico", "vias", "linhas", "areas")
 
 
+def _classes(lista) -> tuple:
+    return tuple((str(c.get("rotulo", "")), str(c.get("cor", "")), tuple(c.get("filtro", ()))) for c in lista)
+
+
 def _visual(base: dict, escolha: dict) -> dict:
     """cor, mapa, indicadores e classes de um tema: do catálogo, trocáveis pelo município."""
     return {"cor": escolha.get("cor", base.get("cor", "#304068")),
@@ -83,8 +91,12 @@ def _visual(base: dict, escolha: dict) -> dict:
             "texto": str(escolha.get("texto", base.get("texto", ""))),
             "revisado": str(escolha.get("revisado", "")),
             "indicadores": tuple(escolha.get("indicadores", base.get("indicadores", ()))),
-            "classes": tuple((str(c.get("rotulo", "")), str(c.get("cor", "")), tuple(c.get("filtro", ())))
-                             for c in escolha.get("classe", base.get("classe", ())))}
+            "excluir": tuple(escolha.get("excluir", base.get("excluir", ()))),
+            "fundo_agua": bool(escolha.get("fundo_agua", base.get("fundo_agua", False))),
+            "densidade": bool(escolha.get("densidade", base.get("densidade", False))),
+            "vistas": tuple((str(v.get("id", "")), str(v.get("titulo", "")), _classes(v.get("classe", ())))
+                            for v in escolha.get("vista", base.get("vista", ()))),
+            "classes": _classes(escolha.get("classe", base.get("classe", ())))}
 
 
 def casa_regras(tags: dict, regras) -> bool:

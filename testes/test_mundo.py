@@ -242,6 +242,83 @@ class Conteudo(ComExemplo):
         self.assertIn("| Julho | Festa do Café | Festa popular |", conteudo.eventos(self.local, self.tema("cultura-turismo")))
 
 
+class SemRepeticao(ComExemplo):
+    def objeto(self, geometria, **tags):
+        return {"type": "Feature", "properties": {"osm": "way/9", "tags": tags}, "geometry": geometria}
+
+    def test_o_que_esta_em_outra_prancha_sai(self):
+        linha = {"type": "LineString", "coordinates": [[-46.25, -19.2], [-46.24, -19.2]]}
+        ponto = {"type": "Point", "coordinates": [-46.25, -19.2]}
+        dados = {"type": "FeatureCollection", "features": [self.objeto(linha, highway="track"), self.objeto(ponto, place="hamlet", name="Vila")]}
+        (self.local / "dados" / "osm" / "area-rural.geojson").write_text(json.dumps(dados), encoding="utf-8")
+        self.assertEqual(calcular(self.local, self.tema("area-rural"), self.config)["total"], 1, "a estrada está no Sistema viário")
+
+    def test_consultas_nao_trazem_o_que_o_tema_exclui(self):
+        def consulta(tid):
+            return (MOTOR / "catalogo" / "consultas" / f"{tid}.overpassql").read_text(encoding="utf-8")
+        self.assertNotIn("[highway", consulta("area-rural"))
+        self.assertNotIn("waterway", consulta("meio-ambiente"))
+        self.assertNotIn("wetland", consulta("hidrografia"))
+
+    def test_vista_de_pavimento(self):
+        (vid, _, classes), = self.tema("sistema-viario").vistas
+        self.assertEqual(vid, "pavimento")
+        tema = replace(self.tema("sistema-viario"), classes=classes)
+        self.assertEqual([tema.classe(t)[0] for t in ({"surface": "asphalt"}, {"surface": "dirt"}, {})],
+                         ["Pavimentada", "Sem pavimento", "Pavimento não informado"])
+        self.assertIsNone(tema.classe({"surface": "terra_batida"}), "valor fora do padrão do OSM fica em Outros")
+
+    def test_validador_confere_a_vista(self):
+        from validar import erros_visuais
+        self.assertTrue(erros_visuais({"vista": [{"id": "Com Espaço", "titulo": "x", "classe": []}]}))
+        self.assertTrue(erros_visuais({"vista": [{"id": "ok", "titulo": "x", "classe": [{"rotulo": "a", "cor": "azul", "filtro": ["b"]}]}]}))
+
+
+class UnidadesDeConservacao(ComExemplo):
+    def baixar(self, **propriedades):
+        quadra = [[[[-46.26, -19.21], [-46.24, -19.21], [-46.24, -19.19], [-46.26, -19.19], [-46.26, -19.21]]]]
+        uc = {"type": "Feature", "geometry": {"type": "MultiPolygon", "coordinates": quadra},
+              "properties": {"nome_uc": "RESERVA PARTICULAR DO PATRIMÔNIO NATURAL MATA FRIA", "situacao": "Ativo", **propriedades}}
+        with mock.patch.object(baixar_bases, "abrir", return_value=io.BytesIO(json.dumps({"features": [uc]}).encode())):
+            baixar_bases.base_cnuc(self.local, self.config, False)
+        osm = {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": quadra[0]},
+               "properties": {"osm": "way/9", "tags": {"boundary": "protected_area", "name": "RPPN Mata Fria"}}}
+        (self.local / "dados" / "osm" / "meio-ambiente.geojson").write_text(
+            json.dumps({"type": "FeatureCollection", "features": [osm]}), encoding="utf-8")
+        self.assertEqual([e for e in verificar(self.local).erros if "[oficiais]" in e], [])
+        return calcular(self.local, self.tema("meio-ambiente"), self.config)["comparacao"]
+
+    def test_sigla_e_nome_por_extenso_sao_a_mesma(self):
+        comp = self.baixar()
+        self.assertEqual((comp["resumo"]["ambas"], comp["resumo"]["cobertura"]), (1, 100.0))
+        self.assertIn("Unidades de conservação com nome na base oficial (MMA)", quadro(comp))
+
+    def test_nenhuma_no_municipio(self):
+        comp = self.baixar(situacao="Inativo")
+        self.assertIn("não tem itens neste município", quadro(comp))
+        self.assertNotIn("|", quadro(comp))
+
+
+class Figuras(ComExemplo):
+    def test_grafico_so_com_o_osm(self):
+        quadra = {"type": "Polygon", "coordinates": [[[-46.26, -19.21], [-46.24, -19.21], [-46.24, -19.19], [-46.26, -19.19], [-46.26, -19.21]]]}
+        dados = {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "geometry": quadra, "properties": {"osm": f"way/{k}", "tags": {"landuse": uso}}}
+            for k, uso in enumerate(("farmland", "farmland", "meadow", "farmyard"))]}
+        (self.local / "dados" / "osm" / "uso-do-solo.geojson").write_text(json.dumps(dados), encoding="utf-8")
+        _, series, linhas = conteudo.areas_para_grafico(self.local, self.tema("uso-do-solo"))
+        self.assertEqual((series, [l[0] for l in linhas]), (["OpenStreetMap"], ["Lavoura", "Pastagem e campo", "Sede de fazenda"]))
+        self.assertIsNone(conteudo.areas_para_grafico(self.local, self.tema("educacao")))
+
+    def test_quadricula(self):
+        try:
+            import mapas
+        except ImportError:                       # sem matplotlib
+            self.skipTest("matplotlib não instalado")
+        self.assertEqual(mapas.lado_da_quadricula(48), 1)
+        self.assertEqual(mapas.lado_da_quadricula(3.5), 0.1)
+
+
 class MapasLegiveis(unittest.TestCase):
     def test_nomes_nao_se_sobrepoem(self):
         try:

@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -40,7 +41,7 @@ from comparacao import geojson_modo as geojson_comparacao
 from comparacao import quadro, resumo_curto, tabela_faltas, tabela_sobras
 from comum import (MOTOR, PROGRAMA, argumento_local, data_br, ler_config, ler_temas, nome_completo, numero, porcentagem, sobrenome_e_prenome, texto_md,
                    tirar_somente_leitura, usar_versao_declarada, versao_motor)
-from indicadores import calcular
+from indicadores import calcular, feicoes_do_tema
 from identidade import gerar as gerar_identidade, tex_cjk
 from validar import verificar
 
@@ -52,8 +53,8 @@ def tabela(linhas: list[tuple[str, str]]) -> str:
     return f"| Indicador | Valor |\n|:--|--:|\n{corpo}\n"
 
 
-TRECHOS = ("interativo", "mapa-municipio", "mapa-sede", "legenda", "perfil", "indicadores", "classes", "prioridades",
-           "contexto", "comparacao-municipio", "comparacao-sede", "resumo", "lacunas", "so-osm", "campo", "eventos", "fonte")
+TRECHOS = ("interativo", "mapa-municipio", "mapa-sede", "legenda", "perfil", "indicadores", "classes", "vistas", "densidade", "prioridades",
+           "grafico", "contexto", "comparacao-municipio", "comparacao-sede", "resumo", "lacunas", "so-osm", "campo", "eventos", "fonte")
 
 
 def trechos_tema(tema, res: dict, figuras: list[tuple[str, str, str]], retrato: dict, config: dict,
@@ -67,22 +68,27 @@ def trechos_tema(tema, res: dict, figuras: list[tuple[str, str, str]], retrato: 
     com recorte "municipio" ou "sede" (mapa do tema) ou "comparacao-municipio"/"comparacao-sede"."""
     t = dict.fromkeys(TRECHOS, "")
     comp = res.get("comparacao")
-    t["interativo"] = mapa_interativo(tema, bool(comp))
+    t["interativo"] = mapa_interativo(tema, tem_itens(comp))
     for arq, legenda, recorte in figuras:
-        chave = recorte if recorte.startswith("comparacao-") else f"mapa-{recorte}"
+        chave = recorte if recorte.startswith("comparacao-") or recorte in TRECHOS else f"mapa-{recorte}"
         alt = f"Mapa: {legenda}".replace('"', "'")
         # No PDF o mapa ocupa no máximo metade da altura da página, para os indicadores (e a fonte)
         # caberem com ele; no site, a largura toda.
         # (só a altura no PDF: com largura e altura juntas a imagem seria esticada)
         imagem = f"![{legenda}](../_gerado/figuras/{arq}){{fig-alt=\"{alt}\""
-        t[chave] = (f"::: {{.content-visible when-format=\"html\"}}\n{imagem} width=100%}}\n:::\n\n"
-                    f"::: {{.content-visible unless-format=\"html\"}}\n{imagem} height=50%}}\n:::\n")
+        pdf = "width=100%" if chave == "grafico" else "height=50%"
+        t[chave] += (f"\n::: {{.content-visible when-format=\"html\"}}\n{imagem} width=100%}}\n:::\n\n"
+                     f"::: {{.content-visible unless-format=\"html\"}}\n{imagem} {pdf}}}\n:::\n")
     # "legenda" fica vazia: a legenda é desenhada dentro de cada mapa (mapas.py). O trecho continua
     # existindo para as pranchas que o incluem em separado.
     t["indicadores"] = tabela(res["linhas"])
     if local:                                     # partes que leem outros dados do município (conteudo.py)
         t["perfil"] = conteudo.perfil(local, config) if tema.id == "localizacao" else ""
         t["classes"] = conteudo.classes(local, tema)
+        for _, titulo, classes in tema.vistas:
+            quadro_da_vista = conteudo.classes(local, replace(tema, classes=classes))
+            if quadro_da_vista:
+                t["vistas"] += f"\n**{titulo}**\n{quadro_da_vista}"
         t["prioridades"] = conteudo.prioridades(local, tema, res)
         t["contexto"] = conteudo.contexto(local, tema)
         t["campo"] = conteudo.campo(local, tema)
@@ -103,6 +109,11 @@ def trechos_tema(tema, res: dict, figuras: list[tuple[str, str, str]], retrato: 
     else:
         t["fonte"] = f"\n*Fonte: {osm}.*\n"
     return t
+
+
+def tem_itens(comp: dict | None) -> bool:
+    """A base oficial tem algum item no município? Sem nenhum, não há mapa de comparação a fazer."""
+    return bool(comp and comp["resumo"]["oficial"])
 
 
 def mapa_interativo(tema, com_comparacao: bool) -> str:
@@ -502,9 +513,9 @@ def main() -> int:
     retrato_arq = local / "dados" / "osm" / "retrato.json"
     retrato = json.loads(retrato_arq.read_text(encoding="utf-8")) if retrato_arq.exists() else {}
 
-    desenhar = desenhar_comparacao = None
+    desenhar = None
     if not args.sem_mapas:
-        from mapas import desenhar, desenhar_comparacao   # importa o matplotlib só aqui
+        from mapas import desenhar, desenhar_barras, desenhar_comparacao, desenhar_densidade   # importa o matplotlib só aqui
 
     ativos, resumo, comparacoes = [t for t in temas if t.ativo], [], []
     for t in ativos:
@@ -517,13 +528,26 @@ def main() -> int:
                 arq = f"{t.id}-{rec}.png"
                 desenhar(local, t, rec, config, gerado / "figuras" / arq)
                 figuras.append((arq, f"{t.titulo}: {'sede do município' if rec == 'sede' else 'município'}", rec))
-            for rec in recortes if comp else ():
+                onde = "sede do município" if rec == "sede" else "município"
+                for vid, titulo, classes in t.vistas:
+                    arq = f"{t.id}-{rec}-{vid}.png"
+                    desenhar(local, replace(t, classes=classes), rec, config, gerado / "figuras" / arq)
+                    figuras.append((arq, f"{t.titulo}, {titulo.lower()}: {onde}", "vistas"))
+                if t.densidade and res["total"]:
+                    arq = f"{t.id}-{rec}-densidade.png"
+                    desenhar_densidade(local, t, rec, config, gerado / "figuras" / arq)
+                    figuras.append((arq, f"{t.titulo}, objetos por km² no OpenStreetMap: {onde}", "densidade"))
+            if barras := conteudo.areas_para_grafico(local, t):
+                titulo, series, linhas = barras
+                desenhar_barras(series, linhas, gerado / "figuras" / f"{t.id}-grafico.png")
+                figuras.append((f"{t.id}-grafico.png", f"{titulo} (ha)", "grafico"))
+            for rec in recortes if tem_itens(comp) else ():
                 arq = f"{t.id}-{rec}-comparacao.png"
                 desenhar_comparacao(local, t, rec, config, comp, gerado / "figuras" / arq)
                 onde = "sede do município" if rec == "sede" else "município"
                 figuras.append((arq, f"{t.titulo}, OpenStreetMap e {comp['fonte']['orgao'] or 'base oficial'}: {onde}",
                                 f"comparacao-{rec}"))
-        if comp:                                  # as duas fontes num arquivo só: mapa do site e downloads
+        if tem_itens(comp):                       # as duas fontes num arquivo só: mapa do site e downloads
             (gerado / "downloads" / f"{t.id}-comparacao.geojson").write_text(geojson_comparacao(comp), encoding="utf-8")
             (gerado / "downloads" / f"{t.id}-comparacao.csv").write_text(csv_comparacao(comp), encoding="utf-8")
             comparacoes.append(t)
@@ -533,8 +557,12 @@ def main() -> int:
         for parte, texto in {**partes, "abertura": conteudo.abertura(t, res, config)}.items():
             (gerado / t.id / f"{parte}.md").write_text(texto, encoding="utf-8")
         origem = local / "dados" / "osm" / f"{t.id}.geojson"
-        if origem.exists():
+        if origem.exists() and not t.excluir:
             shutil.copy2(origem, gerado / "downloads" / origem.name)
+        elif origem.exists():                     # sem os objetos que estão em outra prancha
+            dados = json.loads(origem.read_text(encoding="utf-8"))
+            dados["features"] = feicoes_do_tema(local, t)
+            (gerado / "downloads" / origem.name).write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         resumo.append((t, res))
         print(f"{t.numero:>2}. {t.titulo}: {res['total']} objetos")
 

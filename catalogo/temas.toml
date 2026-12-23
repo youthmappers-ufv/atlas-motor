@@ -16,6 +16,10 @@
 #               "linhas" (km e km com nome), "areas" (hectares e proporção do município)
 #   nome        true: o objeto deste tema costuma ter nome, e a falta dele conta como lacuna
 #   texto       abertura da prancha nova (texto-modelo), até a equipe escrever a sua
+#   excluir     regras do que a consulta ou um retrato antigo traz e já está em outra prancha
+#   fundo_agua  true: a hidrografia aparece ao fundo do mapa, como referência
+#   densidade   true: um mapa a mais, com os objetos por km²
+#   [[tema.vista]]   um mapa a mais, com outras classes: id, titulo e [[tema.vista.classe]]
 #   [[tema.classe]]  classes de cor do mapa: rotulo, cor e filtro ("chave=valor|valor", só "chave", ou
 #               "!chave" para a etiqueta ausente). Vale a primeira que casar; o que sobra é "Outros".
 # Como propor um tema novo: docs/novos-temas.md.
@@ -73,6 +77,25 @@ filtro = ["highway=track"]
 rotulo = "Acesso e serviço"
 cor = "#90A4AE"
 filtro = ["highway=service"]
+
+[[tema.vista]]
+id = "pavimento"
+titulo = "Pavimento"
+
+[[tema.vista.classe]]
+rotulo = "Pavimentada"
+cor = "#304068"
+filtro = ["surface=paved|asphalt|concrete.*|paving_stones.*|sett|cobblestone.*|unhewn_cobblestone|bricks?|metal|wood"]
+
+[[tema.vista.classe]]
+rotulo = "Sem pavimento"
+cor = "#E3872D"
+filtro = ["surface=unpaved|compacted|fine_gravel|gravel|pebblestone|dirt|earth|ground|grass.*|mud|sand|clay|rock"]
+
+[[tema.vista.classe]]
+rotulo = "Pavimento não informado"
+cor = "#BDBDBD"
+filtro = ["!surface"]
 
 [[tema]]
 id = "educacao"
@@ -190,17 +213,20 @@ id = "meio-ambiente"
 numero = 6
 titulo = "Meio ambiente"
 consulta = "meio-ambiente.overpassql"
-referencia = "interno"
+referencia = "cnuc"
+paises = ["BR"]
 recorte = "municipio"
 cor = "#2E7D32"
 mapa = "areas"
 indicadores = ["areas"]
-texto = "Matas, áreas úmidas, corpos d'água e áreas protegidas. O que ainda não foi desenhado aparece como vazio no mapa."
+excluir = ["waterway", "natural=water|spring", "landuse=reservoir|basin"]   # prancha 10
+fundo_agua = true
+texto = "Matas, silvicultura, áreas úmidas e áreas protegidas. O que ainda não foi desenhado aparece como vazio no mapa. Rios, nascentes e represas estão na prancha de Hidrografia."
 
 [[tema.classe]]
 rotulo = "Área protegida"
 cor = "#E3872D"
-filtro = ["boundary=protected_area", "leisure=nature_reserve"]
+filtro = ["boundary=protected_area|national_park", "leisure=nature_reserve"]
 
 [[tema.classe]]
 rotulo = "Mata e vegetação nativa"
@@ -216,16 +242,6 @@ filtro = ["landuse=forest"]
 rotulo = "Área úmida"
 cor = "#00838F"
 filtro = ["natural=wetland"]
-
-[[tema.classe]]
-rotulo = "Nascente"
-cor = "#0D47A1"
-filtro = ["natural=spring"]
-
-[[tema.classe]]
-rotulo = "Rio, córrego, represa ou lago"
-cor = "#3A7BD5"
-filtro = ["natural=water", "waterway", "landuse=reservoir|basin"]
 
 [[tema]]
 id = "mobilidade"
@@ -283,9 +299,11 @@ referencia = "cnefe-rural"
 paises = ["BR"]
 recorte = "municipio"
 cor = "#6D4C41"
-mapa = "linhas"
-indicadores = ["vias"]
-texto = "Estradas vicinais, comunidades e propriedades rurais. Os nomes dos lugares dependem do conhecimento de quem mora na área."
+mapa = "pontos"
+indicadores = []
+nome = true
+excluir = ["highway"]                # estradas: prancha 2
+texto = "Comunidades, localidades, fazendas e sítios registrados no OpenStreetMap. Os nomes dos lugares dependem do conhecimento de quem mora na área. As estradas rurais estão na prancha do Sistema viário."
 
 [[tema.classe]]
 rotulo = "Fazenda ou sítio"
@@ -296,16 +314,6 @@ filtro = ["place=farm|isolated_dwelling", "landuse=farmyard"]
 rotulo = "Comunidade ou localidade"
 cor = "#7A1C1C"
 filtro = ["place"]
-
-[[tema.classe]]
-rotulo = "Estrada vicinal"
-cor = "#8D6E63"
-filtro = ["highway=unclassified"]
-
-[[tema.classe]]
-rotulo = "Estrada de terra ou carreador"
-cor = "#C49A6C"
-filtro = ["highway=track"]
 
 [[tema]]
 id = "cultura-turismo"
@@ -362,6 +370,7 @@ recorte = "municipio"
 cor = "#3A7BD5"
 mapa = "areas"
 indicadores = ["areas", "linhas"]
+excluir = ["natural=wetland"]           # prancha 6
 texto = "Rios, córregos, nascentes, represas e lagos. O comprimento com nome mostra quanto da rede já está identificada."
 
 [[tema.classe]]
@@ -383,11 +392,6 @@ filtro = ["waterway=canal|ditch|drain"]
 rotulo = "Barragem"
 cor = "#5D4037"
 filtro = ["waterway=dam|weir"]
-
-[[tema.classe]]
-rotulo = "Área úmida"
-cor = "#00838F"
-filtro = ["natural=wetland"]
 
 [[tema.classe]]
 rotulo = "Nascente"
@@ -463,6 +467,7 @@ recorte = "ambos"
 cor = "#5D4037"
 mapa = "areas"
 indicadores = ["areas"]
+densidade = true
 texto = "Construções desenhadas no OpenStreetMap: a medida mais direta de quanto da cidade já está no mapa."
 
 [[tema]]
@@ -475,7 +480,7 @@ paises = ["BR"]
 recorte = "sede"
 cor = "#303030"
 mapa = "linhas"
-indicadores = ["vias"]
+indicadores = ["linhas"]
 texto = "Ruas, avenidas e endereços com numeração. Rua sem nome no mapa não aparece em busca nem em rota."
 
 [[tema.classe]]

@@ -1,8 +1,7 @@
-// Prancha 6 — Meio ambiente: hidrografia, áreas verdes e vegetação.
+// Prancha 6 — Meio ambiente: vegetação, áreas úmidas e áreas protegidas (água: prancha 10).
 (
-  way({{bbox}})[waterway~"^(river|stream)$"];
-  nwr({{bbox}})[natural~"^(water|wood|wetland|spring)$"];
+  nwr({{bbox}})[natural~"^(wood|wetland)$"];
   nwr({{bbox}})[landuse=forest];
   nwr({{bbox}})[leisure=nature_reserve];
-  nwr({{bbox}})[boundary=protected_area];
+  nwr({{bbox}})[boundary~"^(protected_area|national_park)$"];
 );

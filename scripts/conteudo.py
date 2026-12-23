@@ -16,7 +16,7 @@ from pathlib import Path
 
 from comum import (IndiceDeBordas, area_dentro_m2, area_m2, casa_regras, data_br, ler_csv, ler_limite, ler_toml, linhas_de, numero,
                    porcentagem, regiao, texto_md)
-from indicadores import comprimento_m, ler_feicoes
+from indicadores import comprimento_m, feicoes_do_tema
 
 MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro")
 SITUACOES_CAMPO = {"confirmado": "Confirmado", "corrigido-no-osm": "Corrigido no mapa", "acrescentado-ao-osm": "Acrescentado ao mapa",
@@ -74,6 +74,30 @@ def perfil(local: Path, config: dict) -> str:
 
 
 # ---------------------------------------------------------------- Quadros de contexto
+def areas_para_grafico(local: Path, tema) -> tuple[str, list[str], list[tuple]] | None:
+    """(título, séries, [(rótulo, valor, ...)]) do gráfico de área por classe: a base de contexto com
+    medida_osm ao lado do OpenStreetMap ou, sem ela, só as classes do tema no OpenStreetMap."""
+    if not tema.classes or "areas" not in tema.indicadores:
+        return None
+    indice = IndiceDeBordas(ler_limite(local))
+    areas = [(f["properties"]["tags"], area_dentro_m2(f["geometry"], indice) / 10_000) for f in feicoes_do_tema(local, tema)]
+    for pasta, fonte in _fontes(local, "contexto"):
+        if fonte.get("tema") == tema.id and fonte.get("medida_osm") == "ha":
+            rotulo, valor = (c["coluna"] for c in fonte["tabela"][:2])
+            linhas = []
+            for l in ler_csv(pasta / fonte["arquivo"])[1]:
+                regras = [r for r in (l.get("filtro_osm") or "").split(";") if r]
+                if regras:                        # sem regra não há o que comparar
+                    linhas.append((l[rotulo], float(l[valor]), sum(a for tags, a in areas if casa_regras(tags, regras))))
+            return f"{tema.titulo}: área por classe nas duas fontes", [fonte["tabela"][1]["titulo"].removesuffix(" (ha)"), "OpenStreetMap"], linhas
+    soma: dict[str, float] = {}
+    for tags, a in areas:
+        c = tema.classe(tags)
+        soma[c[0] if c else "Outros"] = soma.get(c[0] if c else "Outros", 0) + a
+    linhas = sorted(((r, a) for r, a in soma.items() if a >= 0.05), key=lambda l: -l[1])
+    return (f"{tema.titulo}: área por classe no OpenStreetMap", ["OpenStreetMap"], linhas) if len(linhas) > 2 else None   # com duas, a tabela basta
+
+
 def contexto(local: Path, tema) -> str:
     """Tabelas das bases com papel = "contexto" que apontam para este tema. Com medida_osm = "ha" e a
     coluna filtro_osm, cada linha ganha a área que os objetos do tema já cobrem no OpenStreetMap."""
@@ -86,7 +110,7 @@ def contexto(local: Path, tema) -> str:
         medir = fonte.get("medida_osm") == "ha"
         titulos = [c["titulo"] for c in colunas] + (["OpenStreetMap (ha)", "Desenhado"] if medir else [])
         if medir:
-            feicoes, indice = ler_feicoes(local, tema.id), IndiceDeBordas(ler_limite(local))
+            feicoes, indice = feicoes_do_tema(local, tema), IndiceDeBordas(ler_limite(local))
             areas = [(f["properties"]["tags"], area_dentro_m2(f["geometry"], indice) / 10_000) for f in feicoes]
         corpo = []
         for linha in linhas:
@@ -111,7 +135,7 @@ def classes(local: Path, tema) -> str:
     """Quantos objetos há em cada classe de cor do mapa e, conforme o tema, quantos km ou ha."""
     if not tema.classes:
         return ""
-    feicoes = ler_feicoes(local, tema.id)
+    feicoes = feicoes_do_tema(local, tema)
     if not feicoes:
         return ""
     # Área só onde o tema a mede: num tema de pontos, o terreno de uma escola não diz nada.
@@ -138,7 +162,7 @@ def classes(local: Path, tema) -> str:
 def prioridades(local: Path, tema, res: dict) -> str:
     """Lista curta do que mais falta no mapa, tirada dos números da prancha."""
     itens, comp = [], res.get("comparacao")
-    if comp:
+    if comp and comp["resumo"]["oficial"]:
         r, modo = comp["resumo"], comp.get("modo", "itens")
         orgao = texto_md(comp["fonte"]["orgao"] or "base oficial")
         if modo == "contagem" and r["cobertura"] is not None and r["cobertura"] < 100:
@@ -148,7 +172,7 @@ def prioridades(local: Path, tema, res: dict) -> str:
             que = comp["assunto"]["itens"].lower() if modo == "nomes" else "itens"
             itens.append(f"**Conferir com a base oficial:** {numero(r['so_oficial'], 0)} {que} da base ({orgao}) ainda sem "
                          "correspondente no mapa.")
-    feicoes = ler_feicoes(local, tema.id)
+    feicoes = feicoes_do_tema(local, tema)
     tags = [f["properties"]["tags"] for f in feicoes]
     if "vias" in tema.indicadores and res.get("km_vias"):
         falta = res["km_vias"] - res["km_pavimento"]

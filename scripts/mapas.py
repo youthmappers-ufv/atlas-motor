@@ -27,7 +27,7 @@ from matplotlib.patches import Patch  # noqa: E402
 from comparacao import CLASSES_RAZAO, CORES_NOMES, SEM_BASE  # noqa: E402
 from comum import (Tema, area_m2, argumento_local, ler_config, ler_limite, ler_temas, linhas_de, poligonos_de,  # noqa: E402
                    ponto_representativo, regiao)
-from indicadores import calcular, ler_feicoes  # noqa: E402
+from indicadores import calcular, feicoes_do_tema, ler_feicoes  # noqa: E402
 
 # Nomes em outros alfabetos: a DejaVu Sans não tem japonês, chinês, coreano, tailandês nem devanágari.
 # Vale a primeira fonte instalada que tiver a letra.
@@ -304,7 +304,14 @@ def desenhar(local: Path, tema: Tema, recorte: str, config: dict, saida: Path) -
     pontos: dict[str, list] = {}                   # classe -> [(x, y, nome)]
     em_linha, em_area, tem = set(), set(), set()   # o que foi desenhado, para a legenda
     opaco = 0.75 if tema.classes else 0.5          # com classes, a cor precisa se distinguir das vizinhas
-    feicoes = ler_feicoes(local, tema.id)
+    feicoes = feicoes_do_tema(local, tema)
+    if tema.fundo_agua:                            # rios e represas da prancha de Hidrografia, só como referência
+        for f in ler_feicoes(local, "hidrografia"):
+            for linha in linhas_de(f["geometry"]):
+                ax.plot(*zip(*linha), color=AGUA, lw=0.5, alpha=0.6, zorder=1.5)
+            for poligono in poligonos_de(f["geometry"]):
+                ax.fill(*zip(*poligono[0]), color=AGUA, alpha=0.4, lw=0, zorder=1.5)
+            tem.add("agua")
     if tema.mapa == "areas":                       # as maiores primeiro: a área pequena fica por cima da que a contém
         feicoes = sorted(feicoes, key=lambda f: -area_m2(f["geometry"]) if poligonos_de(f["geometry"]) else 0)
 
@@ -463,11 +470,84 @@ def _comparacao_por_nomes(local: Path, recorte: str, config: dict, comp: dict, s
             for linha in linhas_de(f["geometry"]):
                 xs, ys = zip(*linha)
                 ax.plot(xs, ys, color=cor, lw=1.6 if situacao == "so_oficial" else 1.0, zorder=zorder)
+            for poligono in poligonos_de(f["geometry"]):
+                xs, ys = zip(*poligono[0])
+                ax.fill(xs, ys, facecolor=cor, alpha=0.35, lw=0, zorder=zorder)
+                ax.plot(xs, ys, color=cor, lw=1.2, zorder=zorder)
             presentes.add(situacao)
     itens = [Line2D([], [], color=CORES_NOMES[s][1], lw=1.6, label=CORES_NOMES[s][0])
              for s in ("ambas", "so_oficial", "sem_nome") if s in presentes]
     _legenda_de_fundo(itens, recorte, True)
     return _finalizar(fig, ax, itens, recorte, config, saida)
+
+
+# Objetos por km²: limites das faixas e a rampa de um matiz só, do claro ao escuro.
+FAIXAS_DENSIDADE = {"municipio": (10, 100, 500, 1500), "sede": (250, 1000, 2500, 5000)}
+CORES_DENSIDADE = ("#CCE3FD", "#84B9F3", "#338CED", "#1757AC", "#0E3D7E")
+
+
+def lado_da_quadricula(largura_km: float) -> float:
+    """Lado em km: cerca de 45 quadrículas na largura do mapa, em medida redonda e nunca abaixo de 100 m
+    (numa menor, um objeto só já daria uma densidade alta)."""
+    return min((0.1, 0.2, 0.25, 0.5, 1, 2, 5), key=lambda k: abs(k - largura_km / 45))
+
+
+def desenhar_densidade(local: Path, tema: Tema, recorte: str, config: dict, saida: Path) -> Path:
+    """Objetos do tema por km², em quadrículas: mostra onde o mapa já tem dados e onde está vazio."""
+    s, o, n, l = caixa(recorte, config)
+    fig, ax = _base(local, recorte, config, True)
+    fx = math.cos(math.radians((s + n) / 2))
+    lado = lado_da_quadricula((l - o) * 111.32 * fx)
+    dy, dx = lado / 111.32, lado / (111.32 * fx)
+    conta: dict[tuple[int, int], int] = {}
+    for f in feicoes_do_tema(local, tema):
+        x, y = ponto_representativo(f["geometry"])
+        if na_caixa(x, y, (s, o, n, l)):
+            chave = (int((x - o) / dx), int((y - s) / dy))
+            conta[chave] = conta.get(chave, 0) + 1
+    presentes, faixas = set(), FAIXAS_DENSIDADE["sede" if recorte == "sede" else "municipio"]
+    for (i, j), total in conta.items():
+        faixa = sum(total / lado ** 2 >= limite for limite in faixas)
+        presentes.add(faixa)
+        ax.add_patch(plt.Rectangle((o + i * dx, s + j * dy), dx, dy, facecolor=CORES_DENSIDADE[faixa], lw=0, alpha=0.9, zorder=4))
+    limites = ["0", *(f"{x:,}".replace(",", ".") for x in faixas)]
+    rotulos = [f"{'menos de ' + limites[k + 1] if k == 0 else f'{limites[k]} a {limites[k + 1]}' if k < 4 else f'{limites[k]} ou mais'} por km²"
+               for k in range(5)]
+    itens = [Patch(facecolor=CORES_DENSIDADE[k], label=rotulos[k]) for k in sorted(presentes)]
+    itens.append(Line2D([], [], ls="", label=(f"Quadrículas de {lado:g} km".replace(".", ",") if lado >= 1 else f"Quadrículas de {lado * 1000:.0f} m")))
+    _legenda_de_fundo(itens, recorte, True)
+    return _finalizar(fig, ax, itens, recorte, config, saida)
+
+
+CORES_SERIES = ("#257DE0", "#F47230")             # par conferido para daltonismo
+
+
+def desenhar_barras(series: list[str], linhas: list[tuple], saida: Path) -> Path:
+    """Barras horizontais de área (ha), uma por série em cada classe, com o valor na ponta."""
+    altura = 0.16 if len(series) > 1 else 0.2     # polegadas por barra
+    passo = altura * len(series) + 0.18
+    corpo, topo = passo * len(linhas), 0.4 if len(series) > 1 else 0.1
+    fig = plt.figure(figsize=(7, corpo + topo + 0.1), dpi=200)
+    ax = fig.add_axes([0.34, 0.1 / (corpo + topo + 0.1), 0.54, corpo / (corpo + topo + 0.1)])
+    maximo = max(v for linha in linhas for v in linha[1:]) or 1
+    ax.set_xlim(0, maximo)
+    ax.set_ylim(corpo, 0)
+    for k, (rotulo, *valores) in enumerate(linhas):
+        centro = (k + 0.5) * passo
+        ax.text(-0.015 * maximo, centro, rotulo, ha="right", va="center", fontsize=7.5, color=CINZA)
+        for m, v in enumerate(valores):
+            y = centro + (m - (len(valores) - 1) / 2) * altura
+            ax.barh(y, v, height=altura - 0.02, color=CORES_SERIES[m], lw=0)
+            ax.text(v + 0.012 * maximo, y, f"{v:,.0f} ha".replace(",", "."), ha="left", va="center", fontsize=6.5, color="#666666")
+    ax.axvline(0, color="#999999", lw=0.8)
+    ax.set_axis_off()
+    if len(series) > 1:
+        fig.legend(handles=[Patch(facecolor=CORES_SERIES[m], label=s) for m, s in enumerate(series)], loc="upper left",
+                   bbox_to_anchor=(0.33, 1), ncol=2, fontsize=7.5, frameon=False, labelcolor=CINZA)
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(saida, dpi=200)
+    plt.close(fig)
+    return saida
 
 
 def main() -> int:

@@ -22,7 +22,7 @@ import io
 import json
 import re
 
-from comum import casa_regras, numero, ponto_representativo, porcentagem, texto_md
+from comum import casa_regras, data_br, numero, ponto_representativo, porcentagem, texto_md
 
 SITUACOES_COMPARACAO = {"ambas": "Nas duas fontes", "so_oficial": "Só na base oficial", "so_osm": "Só no OpenStreetMap"}
 
@@ -231,7 +231,8 @@ def montar_contagem(fonte: dict, totais: dict[str, float], unidades: list[dict],
 # ================================================================ Modo "nomes" (logradouros)
 TIPOS_LOGRADOURO = {r"\bav\b": "avenida", r"\br\b": "rua", r"\bpca\b": "praca", r"\btv\b": "travessa",
                     r"\bal\b": "alameda", r"\brod\b": "rodovia", r"\bestr\b": "estrada", r"\bcel\b": "coronel",
-                    r"\bcap\b": "capitao", r"\bpe\b": "padre", r"\bpres\b": "presidente", r"\bver\b": "vereador"}
+                    r"\brppn\b": "reserva particular do patrimonio natural", r"\bapa\b": "area de protecao ambiental",
+                    r"\bparna\b": "parque nacional", r"\besec\b": "estacao ecologica", r"\bcap\b": "capitao", r"\bpe\b": "padre", r"\bpres\b": "presidente", r"\bver\b": "vereador"}
 
 
 def nome_de_rua(nome: str) -> str:
@@ -253,6 +254,13 @@ ASSUNTOS = {
         "rural": "córregos que a base não traz",
         "nenhum": "nenhum curso d'água com este nome no OSM: sem nome no mapa ou não mapeado",
         "tipo": r"^(corrego|ribeirao|riacho|rio|lagoa|represa|arroio|igarape|vereda|grota)\s+"},
+    "unidades-de-conservacao": {
+        "item": "Unidade de conservação", "itens": "Unidades de conservação", "geometria": "Área no município (ha)",
+        "objeto": "área protegida", "rural": "áreas protegidas fora do cadastro",
+        "nenhum": "nenhuma área protegida com este nome no OSM: sem nome no mapa ou não mapeada",
+        "tipo": (r"^(reserva particular do patrimonio natural|area de protecao ambiental|parque|estacao ecologica|monumento natural|"
+                 r"floresta|refugio de vida silvestre|reserva)( (nacional|estadual|municipal|natural|biologica|extrativista))?"
+                 r"( (da|do|das|dos|de))?\s+")},
 }
 
 
@@ -321,12 +329,17 @@ CORES_NOMES = {"ambas": ("Nome nas duas fontes", "#1B7837"), "so_oficial": ("Nom
                "sem_nome": ("Sem nome na base oficial", "#9E9E9E")}
 
 
+SEM_ITENS = "A base {base}, consultada em {data}, não tem itens neste município."
+
+
 # ================================================================ Saídas, por modo
 def quadro(comp: dict) -> str:
     modo = comp.get("modo", "itens")
     if modo == "itens":
         return quadro_resumo(comp)
     r, f = comp["resumo"], comp["fonte"]
+    if not r["oficial"]:
+        return SEM_ITENS.format(base=texto_md(f["nome"]), data=data_br(f["data_acesso"])) + "\n"
     if modo == "contagem":
         linhas = [(f"{comp['rotulos']['oficial']} ({texto_md(f['orgao'])})", numero(r["oficial"], 0)),
                   (comp["rotulos"]["osm"], numero(r["osm"], 0)),

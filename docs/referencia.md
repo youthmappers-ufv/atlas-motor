@@ -97,11 +97,22 @@ indicadores = ["servico"]        # [] | "servico" | "vias" | "linhas" | "areas"
 paises = ["BR"]                  # opcional: onde a base existe; nos demais países o tema fica "interno"
 nome = true                      # opcional: objetos do tema costumam ter nome; a falta conta como lacuna
 texto = "Escolas, creches..."    # texto-modelo da abertura da prancha
+excluir = ["highway"]            # opcional: regras do que fica de fora, por estar em outra prancha
+fundo_agua = true                # opcional: a hidrografia aparece ao fundo do mapa
+densidade = true                 # opcional: um mapa a mais, com os objetos por km²
 
 [[tema.classe]]                  # opcional, repetível: classes de cor do mapa do tema
 rotulo = "Lavoura"
 cor = "#E3B23C"
 filtro = ["landuse=farmland|greenhouse_horticulture"]
+
+[[tema.vista]]                   # opcional, repetível: um mapa e uma tabela a mais, com outras classes
+id = "pavimento"
+titulo = "Pavimento"
+[[tema.vista.classe]]
+rotulo = "Pavimentada"
+cor = "#304068"
+filtro = ["surface=asphalt|paved"]
 ```
 
 Com classes, cada objeto (área, linha ou ponto) é pintado pela primeira classe cuja regra casa com as etiquetas do objeto, e a legenda lista as classes que aparecem; o que não casa fica na cor do tema, como "Outros". As regras têm a mesma forma do `filtro_osm` das bases oficiais: `chave=valor|valor`, só `chave` (qualquer valor) ou `!chave` (a etiqueta falta).
@@ -182,7 +193,7 @@ Em `_construcao/livro/_gerado/` (fora do Git, refeito a cada construção):
 | `<tema>.md` | prancha gerada inteira (todas as partes) |
 | `metodo.md` | *Como o atlas é feito*, com as bases, a distância e as hashtags do município |
 | `<tema>/mapa-municipio.md`, `<tema>/mapa-sede.md` | figuras dos mapas |
-| `<tema>/perfil.md`, `classes.md`, `prioridades.md`, `contexto.md`, `campo.md`, `eventos.md` | quadro do município (só na prancha 1), objetos por classe, o que falta mapear, quadros de contexto, conferência em campo e calendário de eventos (só em Cultura); vazios sem dado |
+| `<tema>/perfil.md`, `classes.md`, `vistas.md`, `densidade.md`, `grafico.md`, `prioridades.md`, `contexto.md`, `campo.md`, `eventos.md` | quadro do município (só na prancha 1), objetos por classe, mapas a mais (vistas e densidade), gráfico de área por classe, o que falta mapear, quadros de contexto, conferência em campo e calendário de eventos (só em Cultura); vazios sem dado |
 | `<tema>/abertura.md` | texto-modelo da prancha; não entra em `<tema>.md` |
 | `<tema>/legenda.md`, `indicadores.md`, `lacunas.md`, `fonte.md` | legenda, tabela de indicadores, lacunas da base oficial (com o motivo provável), fonte e atribuição |
 | `figuras/<tema>-municipio.png`, `figuras/<tema>-sede.png` | mapas (PNG, 200 dpi) |
@@ -201,7 +212,7 @@ Todos rodam de dentro do repositório do município (ou com `--local <pasta>`). 
 | Comando | O que faz | Opções |
 |---|---|---|
 | `validar.py` | confere o repositório (configuração, temas, retratos, bases, curados, pranchas, identidade, dados pessoais, arquivos) | `--local` |
-| `baixar_bases.py` | baixa e prepara as bases que valem no país do município, em `dados/oficiais/`. Brasil: `cnes`, `setores`, `cnefe`, `faces`, `suas`, `bc250`, `pam`, `aneel`. Qualquer país: `uf` (contorno da região para o encarte), `perfil` (população), `worldcover` (cobertura do solo) | `--base <nome>` (repetível), `--de-novo`, `--local` |
+| `baixar_bases.py` | baixa e prepara as bases que valem no país do município, em `dados/oficiais/`. Brasil: `cnes`, `setores`, `cnefe`, `faces`, `suas`, `bc250`, `cnuc`, `pam`, `aneel`. Qualquer país: `uf` (contorno da região para o encarte), `perfil` (população), `worldcover` (cobertura do solo) | `--base <nome>` (repetível), `--de-novo`, `--local` |
 | `baixar_osm.py` | baixa o retrato do OSM dos temas ativos e dos de fundo dos mapas (vias e localidades), com vias e rios cortados no limite | `--tema <id>` (repetível), `--todos`, `--local` |
 | `construir.py` | monta o livro em `_construcao/livro/` e, se pedido, renderiza | `--renderizar html\|pdf\|todos`, `--previa` (`--porta`, `--sem-navegador`), `--baixar`, `--sem-mapas`, `--local` |
 | `ativar_tema.py <id>` | muda a situação de um tema e cria a prancha | `--situacao planejado\|em-andamento\|publicado`, `--local` |

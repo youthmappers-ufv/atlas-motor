@@ -102,7 +102,14 @@ def erros_visuais(tema: dict) -> list[str]:
     for i in tema.get("indicadores", []):
         if i not in INDICADORES:
             erros.append(f"indicador '{i}' (use {list(INDICADORES)})")
-    for n, c in enumerate(tema.get("classe", []), 1):
+    for regra in tema.get("excluir", []):
+        if not isinstance(regra, str) or not regra.strip():
+            erros.append("'excluir' deve ser uma lista de regras (ex.: [\"highway\"])")
+    for n, v in enumerate(tema.get("vista", []), 1):
+        if not re.fullmatch(r"[a-z0-9-]+", str(v.get("id", ""))) or not str(v.get("titulo", "")).strip() or not v.get("classe"):
+            erros.append(f"vista {n}: pede 'id' (minúsculas e hífen), 'titulo' e ao menos uma classe")
+    todas = [*tema.get("classe", []), *(c for v in tema.get("vista", []) for c in v.get("classe", []))]
+    for n, c in enumerate(todas, 1):
         if not isinstance(c, dict) or not str(c.get("rotulo", "")).strip():
             erros.append(f"classe {n}: falta 'rotulo'")
             continue
