@@ -248,7 +248,7 @@ def montar_nomes(fonte: dict, oficiais: list[dict], feicoes: list[dict], geometr
     nomes_osm: dict[str, str] = {}
     for f in feicoes:
         nome = f["properties"]["tags"].get("name", "")
-        if nome:
+        if nome and nome_de_rua(nome):
             nomes_osm.setdefault(nome_de_rua(nome), nome)
     def miolo(chave: str) -> str:
         """O nome sem o tipo de logradouro: é ele que distingue uma rua da outra."""

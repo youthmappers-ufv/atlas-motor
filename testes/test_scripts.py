@@ -664,6 +664,19 @@ class ModeloCoerenteComMotor(unittest.TestCase):
         self.assertEqual(set(re.findall(r"10\.5281/zenodo\.\d+", readme + cff)), {DOI_MOTOR})
 
 
+class RecorteDaSede(unittest.TestCase):
+    MUN = [-20.0, -47.0, -19.0, -46.0]
+
+    def test_tamanho_pela_populacao(self):
+        from novo_local import caixa_da_sede
+        self.assertEqual(caixa_da_sede(-19.2, -46.24, "town", "12.000", self.MUN), [-19.215, -46.257, -19.185, -46.223])
+        lado = lambda c: c[2] - c[0]  # noqa: E731
+        media, grande = (caixa_da_sede(-19.5, -46.5, "city", p, self.MUN) for p in ("", "2000000"))
+        self.assertGreater(lado(media), 0.04)
+        self.assertGreater(lado(grande), lado(media))
+        self.assertEqual(caixa_da_sede(-19.01, -46.5, "city", "2000000", self.MUN)[2], -19.0, "não passa do município")
+
+
 class SerieHistorica(unittest.TestCase):
     def test_serie_historica_a_partir_do_git(self):
         import json

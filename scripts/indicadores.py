@@ -23,7 +23,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from comparacao import montar, montar_contagem, montar_nomes, no_escopo
-from comum import (Tema, area_m2, argumento_local, dentro, distancia_geometria_m, distancia_m, ler_config, ler_csv, ler_limite,
+from comum import (IndiceDeBordas, Tema, area_dentro_m2, area_m2, argumento_local, dentro, distancia_geometria_m, distancia_m, ler_config, ler_csv, ler_limite,
                    ler_temas, ler_toml, linhas_de, normalizar_nome, numero, porcentagem)
 
 
@@ -57,7 +57,10 @@ def similaridade(a: str, b: str, ignorar: frozenset[str] = frozenset()) -> float
     neste município (as do nome dele: "Colégio Gama de São Gotardo" não é o "Centro de Ensino
     Superior de São Gotardo").
     """
-    texto = SequenceMatcher(None, normalizar_nome(a), normalizar_nome(b)).ratio()
+    na, nb = normalizar_nome(a), normalizar_nome(b)
+    if not na or not nb:                          # nome só de símbolos: nada a comparar
+        return 0.0
+    texto = SequenceMatcher(None, na, nb).ratio()
     return max(texto, semelhanca_palavras(a, b, ignorar))
 
 
@@ -256,10 +259,11 @@ def calcular(local: Path, tema: Tema, config: dict) -> dict:
         res["linhas"].append(("Comprimento com nome", f"{numero(km_nome)} km ({porcentagem(pct(km_nome, km))})" if km else "—"))
         res["km_linhas"] = round(km, 2)
     if "areas" in tema.indicadores:
-        ha = sum(area_m2(f["geometry"]) for f in feicoes) / 10_000
-        arq_limite = local / "dados" / "osm" / "limite.geojson"
-        ha_mun = (sum(area_m2({"type": "Polygon", "coordinates": [anel]}) for anel in ler_limite(local)) / 10_000
-                  if arq_limite.exists() else 0)
+        limite = ler_limite(local) if (local / "dados" / "osm" / "limite.geojson").exists() else []
+        indice = IndiceDeBordas(limite)
+        # Uma mata ou represa pode passar da divisa: só conta a parte de dentro do município.
+        ha = sum(area_dentro_m2(f["geometry"], indice) if limite else area_m2(f["geometry"]) for f in feicoes) / 10_000
+        ha_mun = sum(area_m2({"type": "Polygon", "coordinates": [anel]}) for anel in limite) / 10_000
         res["linhas"].append(("Área mapeada", f"{numero(ha)} ha" + (f" ({porcentagem(pct(ha, ha_mun))} do município)" if ha_mun else "")))
         res["ha_areas"] = round(ha, 1)
 

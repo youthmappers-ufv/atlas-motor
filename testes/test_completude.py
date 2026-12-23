@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from comum import (IndiceDeBordas, data_br, dentro, distancia_geometria_m, distancia_m, normalizar_nome, numero,  # noqa: E402
+from comum import (IndiceDeBordas, area_dentro_m2, area_m2, data_br, dentro, distancia_geometria_m, distancia_m, normalizar_nome, numero,  # noqa: E402
                    porcentagem, recortar_linha)
 from indicadores import correspondencias, motivos_lacunas, similaridade  # noqa: E402
 
@@ -27,6 +27,14 @@ class Nomes(unittest.TestCase):
         self.assertEqual(normalizar_nome("E.E. Prof. João Gonçalves"), "escola estadual professor joao goncalves")
         self.assertEqual(normalizar_nome("UBS Centro"), "unidade basica de saude centro")
         self.assertEqual(normalizar_nome("Igreja N. Sra. do Rosário"), "igreja nossa senhora do rosario")
+
+    def test_outros_alfabetos(self):
+        self.assertEqual(normalizar_nome("東京病院"), "東京病院")
+        self.assertEqual(normalizar_nome("Київська лікарня №5"), normalizar_nome("київська лікарня no5"))
+        self.assertLess(similaridade("東京病院", "京都学校"), 0.6)
+        self.assertLess(similaridade("مستشفى", "مدرسة"), 0.6)
+        self.assertEqual(similaridade("東京病院", "東京病院"), 1.0)
+        self.assertEqual(similaridade("---", "***"), 0.0, "sem letras não há o que comparar")
 
 
 class Correspondencia(unittest.TestCase):
@@ -207,6 +215,34 @@ class Recorte(unittest.TestCase):
         linha = [[0.5, 0.5], [1.5, 0.5], [1.5, 0.8], [0.5, 0.8]]
         self.assertEqual(recortar_linha(linha, self.indice),
                          [[[0.5, 0.5], [1.0, 0.5]], [[1.0, 0.8], [0.5, 0.8]]])
+
+
+class AreaDentro(unittest.TestCase):
+    LIMITE = [[(0.0, 0.0), (0.1, 0.0), (0.1, 0.1), (0.0, 0.1), (0.0, 0.0)]]
+
+    @staticmethod
+    def quadro(x0, y0, x1, y1):
+        return [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+
+    def fracao(self, *aneis):
+        g = {"type": "Polygon", "coordinates": list(aneis)}
+        return area_dentro_m2(g, IndiceDeBordas(self.LIMITE)) / area_m2(g)
+
+    def test_dentro_fora_e_cortado(self):
+        self.assertEqual(self.fracao(self.quadro(0.04, 0.04, 0.05, 0.05)), 1)
+        self.assertEqual(self.fracao(self.quadro(0.3, 0.3, 0.4, 0.4)), 0)
+        self.assertAlmostEqual(self.fracao(self.quadro(0.08, 0.04, 0.12, 0.05)), 0.5, places=3)
+        self.assertAlmostEqual(self.fracao(self.quadro(0.04, 0.08, 0.05, 0.12)), 0.5, places=2)
+
+    def test_borda_na_propria_divisa(self):
+        self.assertAlmostEqual(self.fracao(self.quadro(0.0, 0.0, 0.05, 0.05)), 1, places=6)
+        self.assertAlmostEqual(self.fracao(self.quadro(0.1, 0.0, 0.15, 0.05)), 0, places=6)
+
+    def test_maior_que_o_municipio_e_com_furo(self):
+        self.assertAlmostEqual(self.fracao(self.quadro(-0.1, -0.1, 0.2, 0.2)), 1 / 9, places=2)
+        # metade fora; o furo está na metade de dentro
+        self.assertAlmostEqual(self.fracao(self.quadro(0.06, 0.02, 0.14, 0.06), self.quadro(0.07, 0.03, 0.09, 0.05)),
+                               (0.04 * 0.04 - 0.02 * 0.02) / (0.08 * 0.04 - 0.02 * 0.02), places=3)
 
 
 class DistanciaAoObjeto(unittest.TestCase):

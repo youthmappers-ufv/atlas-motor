@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 MOTOR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(MOTOR / "scripts"))
@@ -211,6 +212,30 @@ class CensoSuas(unittest.TestCase):
             arq = self.arquivo(pasta, ["315550;9"], cab="IBGE;NU_IDENTIFICADOR")
             with self.assertRaises(ValueError):
                 baixar_bases.unidades_suas(arq, "315550", "CRAS", self.BBOX)
+
+
+class ListaDoCnes(unittest.TestCase):
+    @staticmethod
+    def resposta(pagina):
+        return io.BytesIO(json.dumps({"estabelecimentos": pagina}).encode())
+
+    def test_para_quando_vem_outro_municipio(self):
+        for pagina in ([{"codigo_municipio": 260290, "codigo_cnes": 1}] * 20, []):
+            with mock.patch.object(baixar_bases, "abrir", side_effect=lambda url: self.resposta(pagina)) as abrir, \
+                    mock.patch.object(baixar_bases, "ESPERA_CNES", 0):
+                with self.assertRaises(ValueError):
+                    baixar_bases.base_cnes(Path("nao-usado"), {"municipio": {"ibge": "0000000"}}, False)
+                self.assertLessEqual(abrir.call_count, 3)
+
+    def test_pagina_vazia_no_meio_nao_encerra_a_lista(self):
+        """Em 11/2026 a segunda página veio vazia e a base de Rio Paranaíba ficou só com a primeira."""
+        def item(n):
+            return {"codigo_municipio": 315550, "codigo_cnes": n, "nome_fantasia": f"UBS {n}"}
+        respostas = [[item(n) for n in range(20)], [], [item(n) for n in range(20, 25)], []]
+        with tempfile.TemporaryDirectory() as pasta, mock.patch.object(baixar_bases, "ESPERA_CNES", 0), \
+                mock.patch.object(baixar_bases, "abrir", side_effect=[self.resposta(p) for p in respostas]):
+            self.assertIn("25 estabelecimentos",
+                          baixar_bases.base_cnes(Path(pasta), {"municipio": {"ibge": "3155504"}}, False))
 
 
 class ServidorAtrasado(unittest.TestCase):

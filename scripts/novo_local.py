@@ -16,6 +16,7 @@ privado: o atlas sai só como artefato do workflow, sem GitHub Pages).
 from __future__ import annotations
 
 import argparse
+import math
 import re
 import shutil
 import subprocess
@@ -47,6 +48,19 @@ def horario(s: str) -> tuple[int, int]:
     return 8 + n // 60 % 4, n % 60
 
 
+def caixa_da_sede(lat: float, lon: float, lugar: str, populacao: str, bbox: list[float]) -> list[float]:
+    """Recorte dos mapas da sede: um quadrado em torno do centro, do tamanho que a população sugere
+    (cerca de 3 mil habitantes por km²), de 3,3 km a 30 km de lado e sem passar da caixa do município.
+    Sem população no OSM, uma cidade (place=city) conta como de 100 mil habitantes."""
+    digitos = re.sub(r"\D", "", str(populacao or ""))
+    habitantes = int(digitos) if digitos else (100_000 if lugar == "city" else 0)
+    meia = min(max(0.015, math.sqrt(habitantes / 3000) / 2 / 111.2), 0.135)
+    meia_lon = meia * 1.07 / math.cos(math.radians(lat))
+    s, o, n, l = bbox
+    return [round(max(s, lat - meia), 4), round(max(o, lon - meia_lon), 4),
+            round(min(n, lat + meia), 4), round(min(l, lon + meia_lon), 4)]
+
+
 def caixa(valor: str) -> list[float]:
     partes = [float(x) for x in valor.replace(" ", "").split(",")]
     if len(partes) != 4:
@@ -70,13 +84,15 @@ def buscar_no_osm(nome: str, ibge: str) -> dict:
     s, o, n, l = bbox
     bruto, _ = consultar(SERVIDORES, f'node({s},{o},{n},{l})[place~"^(city|town)$"]["name"="{rel["tags"].get("name", nome)}"];out;')
     sedes = [e for e in bruto["elements"] if e["type"] == "node"]
+    lugar, populacao = "", rel["tags"].get("population", "")
     if sedes:
         lat, lon = sedes[0]["lat"], sedes[0]["lon"]
+        lugar, populacao = sedes[0]["tags"].get("place", ""), sedes[0]["tags"].get("population", "") or populacao
     else:
         print("Aviso: sede não encontrada (place=city|town com o nome do município); usei o centro da caixa.",
               file=sys.stderr)
         lat, lon = (s + n) / 2, (o + l) / 2
-    sede = [round(lat - 0.015, 4), round(lon - 0.017, 4), round(lat + 0.015, 4), round(lon + 0.017, 4)]
+    sede = caixa_da_sede(lat, lon, lugar, populacao, bbox)
     return {"relacao": rel["id"], "bbox": bbox, "sede_bbox": sede, "wikidata": rel["tags"].get("wikidata", "")}
 
 

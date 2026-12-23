@@ -41,6 +41,7 @@ import re
 import sqlite3
 import struct
 import sys
+import time
 import urllib.parse
 import urllib.request
 import zipfile
@@ -48,13 +49,14 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-from comum import CACHE_VERSOES, argumento_local, dentro, distancia_m, ler_config, poligonos_de
+from comum import CACHE_VERSOES, argumento_local, dentro, distancia_m, ler_config, ler_csv, poligonos_de
 
 USER_AGENT = "atlas-motor (Programa Youthmappers UFV)"
 CACHE = CACHE_VERSOES.parent / "bases" if CACHE_VERSOES.name != "atlas-motor" else CACHE_VERSOES / "bases"
 IBGE_LICENCA = ("Uso livre com citação da fonte (IBGE: https://www.ibge.gov.br/acesso-informacao/"
                 "institucional/politica-de-dados-abertos.html)")
 URL_CNES = "https://apidadosabertos.saude.gov.br/cnes/estabelecimentos"
+ESPERA_CNES = 2                                   # segundos entre as tentativas
 URL_CNEFE = ("https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/"
              "Censo_Demografico_2022/Arquivos_CNEFE/CSV/Municipio/")
 URL_SETORES = ("https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_por_Setores_Censitarios/"
@@ -130,12 +132,24 @@ def base_cnes(local: Path, config: dict, de_novo: bool) -> str:
     itens, inicio = [], 0
     while True:
         url = f"{URL_CNES}?{urllib.parse.urlencode({'codigo_municipio': ibge6, 'limit': 20, 'offset': inicio})}"
-        with abrir(url) as r:
-            pagina = json.load(r).get("estabelecimentos", [])
+        pagina = []
+        # Página incompleta é o fim da lista, mas a API às vezes a devolve vazia sem ser: confirma.
+        for tentativa in range(3):
+            if tentativa:
+                time.sleep(ESPERA_CNES)
+            with abrir(url) as r:
+                pagina = max(pagina, json.load(r).get("estabelecimentos", []), key=len)
+            if len(pagina) == 20:
+                break
+        # Com um código que não existe, a API ignora o filtro e devolve o país inteiro.
+        if any(str(e.get("codigo_municipio", "")) != ibge6 for e in pagina):
+            raise ValueError(f"o CNES devolveu estabelecimentos de outros municípios: confira municipio.ibge ({ibge6})")
         itens += pagina
         if len(pagina) < 20:
             break
         inicio += 20
+    if not itens:
+        raise ValueError(f"nenhum estabelecimento do município {ibge6} no CNES: confira municipio.ibge")
     ativos = [e for e in itens if not e.get("codigo_motivo_desabilitacao_estabelecimento")]
     linhas = []
     for e in sorted(ativos, key=lambda e: int(e["codigo_cnes"])):
@@ -145,6 +159,8 @@ def base_cnes(local: Path, config: dict, de_novo: bool) -> str:
                        e.get("descricao_esfera_administrativa") or "", endereco, (e.get("bairro_estabelecimento") or "").strip(),
                        "" if lat is None else r7(float(lat)), "" if lon is None else r7(float(lon))])
     pasta = local / "dados" / "oficiais" / "cnes"
+    anterior = pasta / "estabelecimentos.csv"
+    antes = len(ler_csv(anterior)[1]) if anterior.exists() else 0
     gravar_csv(pasta / "estabelecimentos.csv",
                ["codigo_cnes", "estabelecimento", "tipo_unidade", "esfera", "endereco", "bairro", "latitude", "longitude"], linhas)
     gravar_fonte(pasta, {
@@ -157,7 +173,8 @@ def base_cnes(local: Path, config: dict, de_novo: bool) -> str:
                        f"mantidos os {len(ativos)} sem motivo de desabilitação. Ficam só código, nome fantasia, tipo, esfera, "
                        "endereço e coordenada (saem razão social, CNPJ/CPF, telefone e e-mail)."),
     }, {"id": "codigo_cnes", "nome": "estabelecimento", "lat": "latitude", "lon": "longitude"})
-    return f"cnes: {len(ativos)} estabelecimentos ativos (de {len(itens)})"
+    return (f"cnes: {len(ativos)} estabelecimentos ativos (de {len(itens)})"
+            + (f"; antes eram {antes}: confira a diferença antes do commit" if antes and antes != len(ativos) else ""))
 
 
 # ---------------------------------------------------------------- Setores censitários (GeoPackage)

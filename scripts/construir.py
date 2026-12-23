@@ -304,6 +304,40 @@ def trecho_citacao(config: dict, ano: str) -> str:
             f"```bibtex\n{bibtex(config, ano)}```\n:::\n")
 
 
+def metodo(config: dict, resumo: list) -> str:
+    """O texto de "Como o atlas é feito", com as bases, a distância e as hashtags deste município."""
+    por_modo: dict[str, list[str]] = {}
+    for t, res in resumo:
+        comp = res.get("comparacao")
+        if comp:
+            por_modo.setdefault(comp.get("modo", "itens"), []).append(f"{t.titulo} – {comp['fonte']['nome']}")
+
+    frases = []
+    if "itens" in por_modo:
+        frases.append(f"Onde a base oficial é uma lista de lugares, mede-se a proporção de itens oficiais que têm "
+                      f"correspondente no mapa, a até {config['completude']['distancia_max_m']} metros e com nome semelhante, "
+                      f"e a proporção dos correspondidos com nome e endereço: {'; '.join(por_modo['itens'])}.")
+    if "contagem" in por_modo:
+        frases.append("Onde ela dá totais por unidade do território, compara-se o número de objetos do mapa com o total "
+                      f"oficial de cada unidade: {'; '.join(por_modo['contagem'])}.")
+    if "nomes" in por_modo:
+        frases.append(f"Onde ela é uma lista de nomes, confere-se se cada nome oficial está no mapa: {'; '.join(por_modo['nomes'])}.")
+    internos = "usam-se indicadores internos, como a proporção de objetos com nome ou de vias com o tipo de pavimento informado."
+    frases.append(("Nos demais temas, " if frases else "Nesta edição nenhuma prancha é comparada com base oficial: ") + internos)
+    frases.append("Em toda prancha os dados mostrados são os do OpenStreetMap"
+                  + ("; a base oficial entra só como comparação." if por_modo else "."))
+    tags = config["hashtags"]
+    return (
+        "1. **Extração.** Os dados de cada tema são consultados no OpenStreetMap pela API Overpass e recortados pelo limite "
+        "do município. Cada extração fica registrada com a data da base do OpenStreetMap.\n"
+        f"2. **Completude.** {' '.join(frases)}\n"
+        "3. **Mapeamento.** Estudantes e voluntários conferem em campo os itens divergentes e corrigem o mapa, sempre "
+        f"manualmente e com as hashtags `{tags['programa']} {tags['projeto']}` nas edições."
+        + (" As bases oficiais servem só para conferência: nada é copiado delas para o mapa." if por_modo else "") + "\n"
+        "4. **Publicação.** O atlas é gerado de novo a cada mês, com os dados atualizados, e cada edição numerada fica "
+        "disponível para consulta.\n")
+
+
 def cor_completude(c: float | None) -> str:
     if c is None:
         return "lightgrey"
@@ -490,6 +524,7 @@ def main() -> int:
         print(f"{t.numero:>2}. {t.titulo}: {res['total']} objetos")
 
     (gerado / "pranchas.md").write_text(sintese(resumo), encoding="utf-8")
+    (gerado / "metodo.md").write_text(metodo(config, resumo), encoding="utf-8")
     (gerado / "evolucao.md").write_text(evolucao(local, ativos), encoding="utf-8")
     shutil.copy2(local / "dados" / "osm" / "limite.geojson", gerado / "downloads" / "limite.geojson")
     (gerado / "downloads" / "mapa-geral.json").write_text(

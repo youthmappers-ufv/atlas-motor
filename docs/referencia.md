@@ -162,6 +162,7 @@ Em `_construcao/livro/_gerado/` (fora do Git, refeito a cada construção):
 | Arquivo | Conteúdo |
 |---|---|
 | `<tema>.md` | prancha gerada inteira (todas as partes) |
+| `metodo.md` | *Como o atlas é feito*, com as bases, a distância e as hashtags do município |
 | `<tema>/mapa-municipio.md`, `<tema>/mapa-sede.md` | figuras dos mapas |
 | `<tema>/legenda.md`, `indicadores.md`, `lacunas.md`, `fonte.md` | legenda, tabela de indicadores, lacunas da base oficial (com o motivo provável), fonte e atribuição |
 | `figuras/<tema>-municipio.png`, `figuras/<tema>-sede.png` | mapas (PNG, 200 dpi) |
