@@ -17,6 +17,12 @@ Cada versão é uma tag no `main`, criada só com o workflow *Testes do motor* v
 
 As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renumeradas para v0.1.0 e v0.2.0 antes de qualquer publicação.
 
+## v0.16.2 — 2026-12-23
+
+**Ao atualizar o município:** nada além da versão do motor.
+
+- **Publicação resistente a falha na instalação do TinyTeX.** O workflow *Publicar atlas* agora se identifica na consulta que o Quarto faz ao GitHub (sem isso, a consulta caía no limite anônimo e a publicação parava com erro 403) e tenta a instalação até quatro vezes.
+
 ## v0.16.1 — 2026-12-23
 
 **Ao atualizar o município:** nada além da versão do motor.

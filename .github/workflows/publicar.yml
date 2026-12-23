@@ -105,7 +105,24 @@ jobs:
       - uses: quarto-dev/quarto-actions/setup@v2
         with:
           version: 1.10.18           # versão testada com o modelo do livro
-          tinytex: true
+      # Fora da ação do Quarto, que consulta a API do GitHub sem token: o limite anônimo é por IP,
+      # dividido com outras máquinas do Actions, e a instalação falhava com 403.
+      - name: TinyTeX (gera o PDF)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for espera in 30 60 120 0; do
+            if quarto install tool tinytex --no-prompt --log-level warning; then
+              echo "$HOME/bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+            if [ "$espera" -gt 0 ]; then
+              echo "::warning::A instalação do TinyTeX falhou; nova tentativa em $espera s"
+              sleep "$espera"
+            fi
+          done
+          echo "::error::O TinyTeX não foi instalado em 4 tentativas; rode a publicação de novo mais tarde"
+          exit 1
       - name: Fontes do tema padrão (o PDF usa reservas se faltarem)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-adobe-sourcesans3 || echo "::warning::Source Sans 3 indisponível; o PDF usa a fonte de reserva"
       - name: Fontes para japonês, chinês e coreano (só nesses países)

@@ -545,6 +545,33 @@ class ModeloCoerenteComMotor(unittest.TestCase):
         self.assertLess(nomes.index("PDF com a versão no nome"), nomes.index("Publicar como edição numerada"))
         self.assertIn("steps.pdf.outputs.nome", passos[nomes.index("Release com o PDF")])
 
+    def test_tinytex_com_token_e_novas_tentativas(self):
+        """A consulta do Quarto ao GitHub leva o token (sem ele, 403 pelo limite anônimo), e a
+        instalação é repetida até 4 vezes. Roda o script do passo com quarto e sleep de mentira."""
+        texto = (MOTOR / ".github" / "workflows" / "publicar.yml").read_text(encoding="utf-8")
+        self.assertNotIn("tinytex: true", texto)
+        passos = re.split(r"\n      - (?=name:|uses:)", texto)
+        nomes = [re.match(r"name: (.+)", p).group(1) if p.startswith("name:") else "" for p in passos]
+        i = nomes.index("TinyTeX (gera o PDF)")
+        self.assertIn("quarto-actions/setup", passos[i - 1])
+        self.assertLess(i, nomes.index("Construir e renderizar (site e PDF)"))
+        self.assertIn("GH_TOKEN: ${{ github.token }}", passos[i])
+        script = re.search(r"run: \|\n(.*)", passos[i], re.S)[1]
+        script = "\n".join(l[10:] for l in script.splitlines())
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("sem bash")
+        for falhas, codigo, tentativas in ((0, 0, 1), (2, 0, 3), (3, 0, 4), (9, 1, 4)):
+            with self.subTest(falhas=falhas), tempfile.TemporaryDirectory() as tmp:
+                falso = (f'n=0\nquarto() {{ n=$((n+1)); echo "chamada $n"; [ "$n" -gt {falhas} ]; }}\n'
+                         'sleep() { :; }\nHOME=/casa\nGITHUB_PATH=caminho\n')
+                r = subprocess.run([bash, "-e", "-c", falso + script], cwd=tmp, capture_output=True,
+                                   text=True, encoding="utf-8")
+                self.assertEqual(r.returncode, codigo, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.count("chamada "), tentativas)
+                caminho = Path(tmp) / "caminho"
+                self.assertEqual(caminho.read_text() if caminho.exists() else "", "" if codigo else "/casa/bin\n")
+
     def test_release_do_atlas_so_em_versao_maior(self):
         """Release (e DOI, com o Zenodo) do atlas: sozinho só com tag vX.0.0; à mão (release = true)
         só de tag. Roda o script do passo "Decidir o release" em cada situação."""
