@@ -7,14 +7,25 @@ Bases (todas públicas, de órgãos federais; nada é copiado delas para o OpenS
   setores  Malha de setores censitários do Censo 2022 (IBGE): os setores do município, que
            são as unidades das comparações por contagem.
   cnefe    Cadastro Nacional de Endereços para Fins Estatísticos, Censo 2022 (IBGE): número
-           de endereços por setor censitário. Comparação por contagem (Edificações).
+           de endereços por setor censitário. Comparação por contagem (Edificações); as contagens de
+           estabelecimentos agropecuários, religiosos e de outras finalidades atendem às pranchas
+           Área rural, Cultura e Comércio (cnefe-rural, cnefe-religioso, cnefe-comercio).
   faces    Base de Faces de Logradouros do Censo 2022 (IBGE): os logradouros com nome do
            município. Comparação por nomes (Logradouros e endereços).
   suas     Censo SUAS (MDS): CRAS, CREAS, centros de convivência e unidades de acolhimento para
            pessoas idosas. Comparação por itens (Assistência social). As unidades de acolhimento
            de outros públicos (crianças e adolescentes, mulheres em situação de violência etc.)
            nunca são gravadas: a localização delas não deve ser divulgada.
-  uf       Contorno do estado (IBGE), para o encarte de localização dos mapas.
+  bc250    Base Cartográfica Contínua 1:250.000 (IBGE): os cursos d'água com nome. Comparação
+           por nomes (Hidrografia).
+  uf       Contorno do estado, para o encarte de localização dos mapas: do IBGE no Brasil; fora
+           dele, do OpenStreetMap (municipio.regiao_osm no atlas.toml).
+  perfil   População do município: IBGE no Brasil; Wikidata nos demais países (prancha 1).
+  pam      Produção Agrícola Municipal (IBGE): área plantada por cultura (quadro da prancha 11).
+  aneel    Usinas de geração do SIGA (ANEEL), somadas por fonte (quadro da prancha 17).
+  worldcover  Cobertura do solo por satélite (ESA WorldCover 2021, mundial), somada por classe
+           (quadro da prancha 11).
+Sem --base, são baixadas as que valem no país do município (municipio.pais no atlas.toml).
 
 O que entra no repositório é só o recorte do município e só o que a comparação usa:
 do CNES saem código, nome fantasia, tipo e coordenada (nunca razão social, CNPJ ou CPF,
@@ -43,6 +54,7 @@ import struct
 import sys
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -50,7 +62,9 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-from comum import CACHE_VERSOES, argumento_local, dentro, distancia_m, ler_config, ler_csv, poligonos_de
+import worldcover
+from comum import (CACHE_VERSOES, aneis_externos, argumento_local, dentro, distancia_m, ler_config, ler_csv, ler_limite, linhas_de, nome_completo,
+                   pais, poligonos_de)
 
 USER_AGENT = "atlas-motor (Programa Youthmappers UFV)"
 CACHE = CACHE_VERSOES.parent / "bases" if CACHE_VERSOES.name != "atlas-motor" else CACHE_VERSOES / "bases"
@@ -72,6 +86,10 @@ ARQUIVOS_SUAS = (("1_CRAS.zip", "CRAS"), ("2_CREAS.zip", "CREAS"), ("4_UNIDADE_D
 # Espécies de endereço do CNEFE (COD_ESPECIE)
 ESPECIES = {"1": "domicilios", "2": "domicilios", "3": "agropecuarios", "4": "ensino", "5": "saude",
             "6": "outras_finalidades", "7": "em_construcao", "8": "religiosos"}
+
+
+class SemDados(Exception):
+    """A fonte respondeu, mas não tem nada para este município: não é falha."""
 
 
 # ---------------------------------------------------------------- Rede e cache
@@ -101,7 +119,9 @@ def gravar_fonte(pasta: Path, campos: dict, colunas: dict | None = None) -> None
     """fonte.toml da base (texto simples: os valores são cadeias, datas ou listas de cadeias)."""
     def valor(v):
         if isinstance(v, list):
-            return "[" + ", ".join(json.dumps(x, ensure_ascii=False) for x in v) + "]"
+            return "[" + ", ".join(valor(x) for x in v) + "]"
+        if isinstance(v, dict):
+            return "{" + ", ".join(f"{k} = {valor(x)}" for k, x in v.items()) + "}"
         return v.isoformat() if isinstance(v, date) else json.dumps(v, ensure_ascii=False)
     linhas = [f"{k} = {valor(v)}" for k, v in campos.items()]
     if colunas:
@@ -142,6 +162,12 @@ LIGACOES = frozenset("a da das de do dos e em".split())
 TITULOS = frozenset("dr dra drs dras doutor doutora".split())
 
 
+def simples(texto: str) -> list[str]:
+    """As palavras do texto em minúsculas e sem acento."""
+    sem_acento = unicodedata.normalize("NFD", texto.lower())
+    return re.findall(r"[a-z0-9]+", "".join(c for c in sem_acento if not unicodedata.combining(c)))
+
+
 def nome_sem_profissional(e: dict) -> str:
     """Nome fantasia do CNES sem o nome do profissional.
 
@@ -155,10 +181,6 @@ def nome_sem_profissional(e: dict) -> str:
     fisica = natureza.startswith("4") or not (natureza or e.get("numero_cnpj") or e.get("numero_cnpj_entidade"))
     if not fisica and not natureza.startswith("2"):
         return nome
-
-    def simples(texto: str) -> list[str]:
-        sem_acento = unicodedata.normalize("NFD", texto.lower())
-        return re.findall(r"[a-z0-9]+", "".join(c for c in sem_acento if not unicodedata.combining(c)))
 
     dono = set(simples(e.get("nome_razao_social") or "")) if natureza == "2135" else set()
     palavras, fica = nome.split(), []
@@ -310,6 +332,22 @@ def base_setores(local: Path, config: dict, de_novo: bool) -> str:
 
 
 # ---------------------------------------------------------------- CNEFE
+# Pranchas que também se comparam com o CNEFE: (pasta, espécie de endereço, campos do fonte.toml)
+CNEFE_POR_TEMA = (
+    ("cnefe-rural", "agropecuarios", {
+        "rotulo_oficial": "Estabelecimentos agropecuários (Censo 2022)", "rotulo_osm": "Fazendas e sítios no OpenStreetMap",
+        "filtro_osm": ["place=farm|isolated_dwelling", "landuse=farmyard"]}),
+    ("cnefe-religioso", "religiosos", {
+        "rotulo_oficial": "Estabelecimentos religiosos (Censo 2022)", "rotulo_osm": "Igrejas e templos no OpenStreetMap",
+        "filtro_osm": ["amenity=place_of_worship"]}),
+    ("cnefe-comercio", "outras_finalidades", {
+        "rotulo_oficial": "Estabelecimentos de outras finalidades (Censo 2022)",
+        "rotulo_osm": "Comércio e serviços no OpenStreetMap",
+        "nota": ("O Censo conta juntos comércio, serviços, escritórios e órgãos públicos, abertos ou não: a razão mostra a ordem "
+                 "de grandeza do que falta, não uma meta exata.")}),
+)
+
+
 def base_cnefe(local: Path, config: dict, de_novo: bool) -> str:
     mun = str(config["municipio"]["ibge"])
     arq = CACHE / f"cnefe_{mun}.zip"
@@ -377,6 +415,18 @@ def base_cnefe(local: Path, config: dict, de_novo: bool) -> str:
                        "nenhum endereço é guardado. Cada endereço é contado no setor da malha publicada em que a sua coordenada cai. A comparação usa os endereços existentes (sem os de edificação em "
                        "construção). Endereço não é edificação: um prédio tem vários endereços, e a razão é uma aproximação."),
     }, {"unidade": "setor", "total": "enderecos_existentes"})
+    for base, especie, campos in CNEFE_POR_TEMA:  # as outras pranchas que o mesmo cadastro atende
+        quantos = sum(c[especie] for c in por_setor.values())
+        destino = local / "dados" / "oficiais" / base
+        gravar_csv(destino / "enderecos-por-setor.csv", ["setor", especie],
+                   [[s, c[especie]] for s, c in sorted(por_setor.items()) if c[especie]])
+        gravar_fonte(destino, {
+            "nome": "Cadastro Nacional de Endereços para Fins Estatísticos (Censo 2022)", "orgao": "IBGE",
+            "url": URL_CNEFE, "data_acesso": date.today(), "licenca": IBGE_LICENCA,
+            "arquivo": "enderecos-por-setor.csv", "comparacao": "contagem", "unidades": "setores", **campos,
+            "observacao": (f"{quantos} endereços do município {mun}, contados por setor censitário por baixar_bases.py. Só a "
+                           "contagem: nenhum nome nem endereço."),
+        }, {"unidade": "setor", "total": especie})
     return f"cnefe: {total} endereços em {len(por_setor)} setores"
 
 
@@ -462,7 +512,7 @@ def base_faces(local: Path, config: dict, de_novo: bool) -> str:
     gravar_fonte(pasta, {
         "nome": "Base de Faces de Logradouros do Censo Demográfico 2022", "orgao": "IBGE",
         "url": URL_FACES.format(uf=uf), "data_acesso": date.today(), "licenca": IBGE_LICENCA,
-        "arquivo": "logradouros.csv", "comparacao": "nomes", "geometrias": "faces.geojson",
+        "arquivo": "logradouros.csv", "comparacao": "nomes", "geometrias": "faces.geojson", "assunto": "logradouros",
         "filtro_osm": ["highway"],
         "observacao": (f"Faces de logradouro do município {mun}, extraídas da base de {uf} por baixar_bases.py: "
                        f"{len(feicoes)} faces, {len(nomes)} logradouros com nome. logradouros.csv lista cada nome e a soma "
@@ -475,9 +525,58 @@ def base_faces(local: Path, config: dict, de_novo: bool) -> str:
 URL_UF = "https://servicodados.ibge.gov.br/api/v3/malhas/estados/{uf}?formato=application/vnd.geo%2Bjson&qualidade=minima"
 
 
+def simplificar(pontos: list, tolerancia: float) -> list:
+    """Douglas-Peucker (sem recursão), em graus: o contorno do encarte não precisa de mais."""
+    manter, pilha = {0, len(pontos) - 1}, [(0, len(pontos) - 1)]
+    while pilha:
+        i, j = pilha.pop()
+        (x1, y1), (x2, y2) = pontos[i], pontos[j]
+        dx, dy = x2 - x1, y2 - y1
+        norma = (dx * dx + dy * dy) ** 0.5
+        maior, k = 0.0, None
+        for m in range(i + 1, j):
+            x, y = pontos[m]
+            d = abs(dy * (x - x1) - dx * (y - y1)) / norma if norma else ((x - x1) ** 2 + (y - y1) ** 2) ** 0.5
+            if d > maior:
+                maior, k = d, m
+        if k is not None and maior > tolerancia:
+            manter.add(k)
+            pilha += [(i, k), (k, j)]
+    return [pontos[i] for i in sorted(manter)]
+
+
+def _regiao_do_osm(local: Path, config: dict) -> str:
+    """Fora do Brasil: o contorno da região vem do OpenStreetMap, simplificado."""
+    from baixar_osm import consultar
+    relacao = config["municipio"].get("regiao_osm")
+    if not relacao:
+        raise SemDados("falta municipio.regiao_osm no atlas.toml (relação da região no OSM); sem ela o mapa sai sem encarte")
+    bruto, _ = consultar(config, f"relation({relacao});")
+    aneis = [a for a in aneis_externos(next(e for e in bruto["elements"] if e["type"] == "relation")) if a[0] == a[-1]]
+    if not aneis:
+        raise ValueError(f"a relação {relacao} veio sem contorno fechado")
+    lado = max(max(p[0] for a in aneis for p in a) - min(p[0] for a in aneis for p in a),
+               max(p[1] for a in aneis for p in a) - min(p[1] for a in aneis for p in a))
+    leves = [[[round(x, 4), round(y, 4)] for x, y in simplificar(a, lado / 500)] for a in aneis]
+    leves = [a for a in leves if len(a) >= 4]     # ilhotas menores que a tolerância somem
+    nome = config["municipio"].get("regiao", "")
+    pasta = local / "dados" / "oficiais" / "uf"
+    gravar_geojson(pasta / "uf.geojson", [{"type": "Feature", "properties": {"uf": nome},
+                                           "geometry": {"type": "MultiPolygon", "coordinates": [[a] for a in leves]}}])
+    gravar_fonte(pasta, {
+        "nome": f"Contorno da região ({nome or relacao})", "orgao": "OpenStreetMap",
+        "url": f"https://www.openstreetmap.org/relation/{relacao}", "data_acesso": date.today(), "licenca": "ODbL 1.0",
+        "arquivo": "uf.geojson", "papel": "encarte",
+        "observacao": "Contorno simplificado, usado só no encarte de localização dos mapas (baixar_bases.py).",
+    })
+    return f"uf: contorno de {nome or relacao} (OpenStreetMap)"
+
+
 def base_uf(local: Path, config: dict, de_novo: bool) -> str:
     """Contorno simplificado do estado (API de malhas do IBGE, poucos KB): mapas.py o usa no encarte
     de localização dos mapas do município. Não é base de comparação."""
+    if pais(config) != "BR":
+        return _regiao_do_osm(local, config)
     uf = config["municipio"]["uf"]
     arq = baixar(URL_UF.format(uf=uf), CACHE / f"{uf}_contorno.geojson", de_novo)
     bruto = arq.read_bytes()
@@ -558,7 +657,7 @@ def base_suas(local: Path, config: dict, de_novo: bool) -> str:
         arq = baixar(raiz + urllib.parse.quote(nome), CACHE / f"suas_{ANO_SUAS}_{nome}", de_novo)
         linhas += unidades_suas(arq, ibge6, tipo, config["municipio"]["bbox"])
     if not linhas:
-        raise ValueError(f"nenhuma unidade do município {ibge6} no Censo SUAS {ANO_SUAS}")
+        raise SemDados(f"nenhuma unidade do município {ibge6} no Censo SUAS {ANO_SUAS}")
     pasta = local / "dados" / "oficiais" / "suas"
     gravar_csv(pasta / "unidades.csv", ["codigo_suas", "unidade", "tipo", "endereco", "bairro", "latitude", "longitude"], linhas)
     gravar_fonte(pasta, {
@@ -575,23 +674,274 @@ def base_suas(local: Path, config: dict, de_novo: bool) -> str:
     return f"suas: {len(linhas)} unidades"
 
 
+# ---------------------------------------------------------------- Cursos d'água (IBGE, BC250)
+URL_BC250 = "https://geoservicos.ibge.gov.br/geoserver/ows"
+CAMADA_BC250 = "CCAR:BC250_2025_hid_trecho_drenagem_l"
+PAGINA_BC250 = 2000
+
+
+def base_bc250(local: Path, config: dict, de_novo: bool) -> str:
+    """Cursos d'água com nome da base cartográfica do IBGE, cortados no limite do município."""
+    from comum import IndiceDeBordas, recortar_linha
+    s, o, n, l = config["municipio"]["bbox"]
+    indice, feicoes, nomes, inicio = IndiceDeBordas(ler_limite(local)), [], defaultdict(float), 0
+    while True:
+        consulta = urllib.parse.urlencode({
+            "service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": CAMADA_BC250, "srsName": "EPSG:4326",
+            "outputFormat": "application/json", "bbox": f"{o},{s},{l},{n},EPSG:4326", "count": PAGINA_BC250,
+            "startIndex": inicio, "sortBy": "nome"})
+        with abrir(f"{URL_BC250}?{consulta}") as r:
+            pagina = json.load(r)["features"]
+        for f in pagina:
+            nome = " ".join((f["properties"].get("nome") or "").split())
+            partes = [t for c in linhas_de(f["geometry"]) for t in recortar_linha([[r7(p[0]), r7(p[1])] for p in c], indice)]
+            partes = [p for p in partes if sum(distancia_m(*a, *b) for a, b in zip(p, p[1:])) >= 50]
+            if not partes:                        # fora do município, ou só encosta na divisa
+                continue
+            if nome:
+                nomes[nome] += sum(distancia_m(*a, *b) for c in partes for a, b in zip(c, c[1:])) / 1000
+            feicoes.append({"type": "Feature", "properties": {"nome": nome}, "geometry": (
+                {"type": "LineString", "coordinates": partes[0]} if len(partes) == 1
+                else {"type": "MultiLineString", "coordinates": partes})})
+        inicio += len(pagina)
+        if len(pagina) < PAGINA_BC250:
+            break
+    if not nomes:
+        raise SemDados("nenhum curso d'água com nome no município")
+    pasta = local / "dados" / "oficiais" / "bc250"
+    gravar_geojson(pasta / "cursos-dagua.geojson", feicoes)
+    gravar_csv(pasta / "cursos-dagua.csv", ["curso_dagua", "km"], [[nome, round(km, 2)] for nome, km in sorted(nomes.items())])
+    gravar_fonte(pasta, {
+        "nome": "Base Cartográfica Contínua do Brasil 1:250.000 (BC250, 2025)", "orgao": "IBGE",
+        "url": "https://www.ibge.gov.br/geociencias/cartas-e-mapas/bases-cartograficas-continuas/15759-brasil.html",
+        "data_acesso": date.today(), "licenca": IBGE_LICENCA, "arquivo": "cursos-dagua.csv", "comparacao": "nomes",
+        "geometrias": "cursos-dagua.geojson", "filtro_osm": ["waterway"], "assunto": "cursos-dagua",
+        "observacao": (f"Trechos de drenagem no município, baixados do serviço WFS do IBGE por baixar_bases.py: {len(feicoes)} "
+                       f"trechos, {len(nomes)} cursos d'água com nome. Escala 1:250.000: o traçado é generalizado."),
+    }, {"nome": "curso_dagua", "km": "km"})
+    return f"bc250: {len(nomes)} cursos d'água com nome"
+
+
+# ---------------------------------------------------------------- Perfil do município
+AGREGADOS = "https://servicodados.ibge.gov.br/api/v3/agregados"
+
+
+def _serie_ibge(tabela: int, periodo: str, variavel: str, ibge: str, extra: str = "") -> list[tuple[str, str, str, str]]:
+    """(variável, categoria, período, valor) de uma tabela do SIDRA, pela API de agregados."""
+    with abrir(f"{AGREGADOS}/{tabela}/periodos/{periodo}/variaveis/{variavel}?localidades=N6[{ibge}]{extra}") as r:
+        bruto = r.read()
+    if bruto[:2] == bytes([0x1F, 0x8B]):
+        bruto = gzip.decompress(bruto)
+    saida = []
+    for v in json.loads(bruto.decode("utf-8")):
+        for res in v["resultados"]:
+            categorias = [c for cl in res.get("classificacoes", []) for c in cl["categoria"].values()]
+            for serie in res["series"]:
+                saida += [(v["variavel"], categorias[0] if categorias else "", p, x) for p, x in serie["serie"].items()]
+    return saida
+
+
+def _numero_ibge(texto: str) -> float | None:
+    try:
+        return float(texto)
+    except ValueError:                            # "-", "..", "...", "X": zero, não se aplica, sem dado, sigilo
+        return None
+
+
+def _perfil_wikidata(item: str) -> list[list]:
+    """População mais recente do município no Wikidata (P1082, com a data em P585)."""
+    if not re.fullmatch(r"Q\d+", item or ""):
+        raise ValueError("falta municipio.wikidata no atlas.toml (ex.: \"Q275862\"), de onde vem a população fora do Brasil")
+    consulta = urllib.parse.urlencode({"action": "wbgetentities", "ids": item, "props": "claims", "format": "json"})
+    with abrir(f"https://www.wikidata.org/w/api.php?{consulta}") as r:
+        declaracoes = json.load(r)["entities"][item]["claims"].get("P1082", [])
+    valores = []
+    for d in declaracoes:
+        if d.get("rank") == "deprecated" or "datavalue" not in d["mainsnak"]:
+            continue
+        quando = [q["datavalue"]["value"]["time"][1:5] for q in d.get("qualifiers", {}).get("P585", []) if "datavalue" in q]
+        valores.append((quando[0] if quando else "", d["rank"] == "preferred", d["mainsnak"]["datavalue"]["value"]["amount"]))
+    if not valores:
+        raise ValueError(f"o Wikidata não tem a população de {item}")
+    ano, _, total = max(valores)
+    return [["populacao", "População", int(float(total)), "habitantes", ano]]
+
+
+def base_perfil(local: Path, config: dict, de_novo: bool) -> str:
+    mun = config["municipio"]
+    if pais(config) == "BR":
+        censo = _serie_ibge(4714, "2022", "93", str(mun["ibge"]))
+        estimada = _serie_ibge(6579, "-1", "9324", str(mun["ibge"]))
+        linhas = [[chave, rotulo, int(v), "habitantes", periodo] for chave, rotulo, serie in (
+                      ("populacao", "População no Censo", censo), ("populacao_estimada", "População estimada", estimada))
+                  for _, _, periodo, x in serie[:1] if (v := _numero_ibge(x)) is not None]
+        fonte = {"nome": "Censo Demográfico 2022 e Estimativas da População", "orgao": "IBGE",
+                 "url": "https://sidra.ibge.gov.br/tabela/4714", "licenca": IBGE_LICENCA}
+    else:
+        linhas = _perfil_wikidata(mun.get("wikidata", ""))
+        fonte = {"nome": "Wikidata, população (P1082)", "orgao": "Wikidata",
+                 "url": f"https://www.wikidata.org/wiki/{mun['wikidata']}", "licenca": "CC0 1.0"}
+    if not linhas:
+        raise ValueError("a fonte não trouxe a população")
+    pasta = local / "dados" / "oficiais" / "perfil"
+    gravar_csv(pasta / "perfil.csv", ["chave", "indicador", "valor", "unidade", "ano"], linhas)
+    gravar_fonte(pasta, {**{k: fonte[k] for k in ("nome", "orgao", "url")}, "data_acesso": date.today(), "licenca": fonte["licenca"],
+                         "arquivo": "perfil.csv", "papel": "perfil",
+                         "observacao": "População para o perfil da prancha 1. A área e a densidade são calculadas pelo limite do OpenStreetMap."})
+    return "perfil: " + "; ".join(f"{l[1].lower()} {l[2]} ({l[4]})" for l in linhas)
+
+
+# ---------------------------------------------------------------- Quadros de contexto
+def gravar_contexto(local: Path, base: str, fonte: dict, colunas: list[dict], linhas: list[list]) -> None:
+    """Base de contexto: uma tabela pronta para uma prancha (papel = "contexto" no fonte.toml), ao
+    lado dos dados do OpenStreetMap. colunas: [{"coluna", "titulo", "casas"}, ...]; a coluna
+    filtro_osm, se houver, diz que objetos do OSM medir na mesma linha."""
+    pasta = local / "dados" / "oficiais" / base
+    gravar_csv(pasta / "tabela.csv", [c["coluna"] for c in colunas], linhas)
+    visiveis = [c for c in colunas if c["coluna"] != "filtro_osm"]
+    gravar_fonte(pasta, {**fonte, "data_acesso": date.today(), "arquivo": "tabela.csv", "papel": "contexto", "tabela": visiveis})
+
+
+def base_pam(local: Path, config: dict, de_novo: bool) -> str:
+    serie = _serie_ibge(5457, "-1", "8331", str(config["municipio"]["ibge"]), "&classificacao=782[all]")
+    valores = {cat: (ano, v) for _, cat, ano, x in serie if (v := _numero_ibge(x))}
+    total = valores.pop("Total", None)
+    # "Café (em grão) Total" soma Arábica e Canephora: ficam só as parcelas
+    culturas = sorted(((v, c.rstrip("*")) for c, (_, v) in valores.items() if not c.endswith(" Total")), reverse=True)
+    if not culturas or not total:
+        raise SemDados("sem área plantada para o município")
+    gravar_contexto(local, "pam", {
+        "nome": f"Produção Agrícola Municipal {total[0]}", "orgao": "IBGE", "url": "https://sidra.ibge.gov.br/tabela/5457",
+        "licenca": IBGE_LICENCA, "tema": "uso-do-solo", "titulo": f"Área plantada ou destinada à colheita, por cultura ({total[0]})",
+        "nota": ("A mesma terra pode ter mais de uma safra no ano e contar em mais de uma cultura: a soma não é a área física "
+                 "de lavoura."),
+        "observacao": "Tabela 5457 do SIDRA, baixada pela API do IBGE (baixar_bases.py)."},
+        [{"coluna": "cultura", "titulo": "Cultura"}, {"coluna": "hectares", "titulo": "Área (ha)", "casas": 0}],
+        [[c, v] for v, c in culturas[:12]]
+        + ([[f"Outras ({len(culturas) - 12})", sum(v for v, _ in culturas[12:])]] if len(culturas) > 12 else []) + [["Total", total[1]]])
+    return f"pam: {len(culturas)} culturas em {total[0]}, {total[1]:.0f} ha"
+
+
+URL_SIGA = ("https://dadosabertos.aneel.gov.br/dataset/6d90b77c-c5f5-4d81-bdec-7bc619494bb9/resource/"
+            "11ec447d-698d-4ab8-977f-b424d5deee6a/download/siga-empreendimentos-geracao.csv")
+FONTES_SIGA = {"UFV": "Solar fotovoltaica", "EOL": "Eólica", "UHE": "Hidrelétrica (UHE)", "PCH": "Pequena central hidrelétrica (PCH)",
+               "CGH": "Central geradora hidrelétrica (CGH)", "UTE": "Termelétrica", "UTN": "Termonuclear"}
+
+
+def usinas_siga(texto, municipio: str) -> dict[str, list]:
+    """tipo -> [usinas, kW] das usinas em operação no município ("Rio Paranaíba - MG")."""
+    soma: dict[str, list] = {}
+    procurado = simples(municipio)
+    for linha in csv.DictReader(texto, delimiter=";"):
+        if procurado not in [simples(m) for m in re.split(r"[,;/]", linha["DscMuninicpios"])]:
+            continue
+        if simples(linha["DscFaseUsina"]) != ["operacao"]:
+            continue
+        kw = float((linha["MdaPotenciaFiscalizadaKw"] or "0").replace(".", "").replace(",", ".") or 0)
+        s = soma.setdefault(linha["SigTipoGeracao"], [0, 0.0])
+        s[0] += 1
+        s[1] += kw
+    return soma
+
+
+def base_aneel(local: Path, config: dict, de_novo: bool) -> str:
+    mun = config["municipio"]
+    arq = baixar(URL_SIGA, CACHE / "aneel_siga.csv", de_novo)
+    bruto = arq.read_bytes()
+    try:
+        texto = bruto.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = bruto.decode("cp1252")
+    soma = usinas_siga(io.StringIO(texto), f"{mun['nome']} - {mun['uf']}")
+    if not soma:
+        raise SemDados(f"nenhuma usina em operação em {nome_completo(config)} no SIGA")
+    linhas = [[FONTES_SIGA.get(t, t), n, round(kw / 1000, 3)] for t, (n, kw) in sorted(soma.items(), key=lambda i: -i[1][1])]
+    if len(linhas) > 1:
+        linhas.append(["Total", sum(l[1] for l in linhas), round(sum(l[2] for l in linhas), 3)])
+    gravar_contexto(local, "aneel", {
+        "nome": "Sistema de Informações de Geração da ANEEL (SIGA)", "orgao": "ANEEL",
+        "url": "https://dadosabertos.aneel.gov.br/dataset/siga-sistema-de-informacoes-de-geracao-da-aneel",
+        "licenca": "Dados abertos da ANEEL (Decreto nº 8.777/2016)", "tema": "infraestrutura", "titulo": "Usinas de geração em operação",
+        "nota": "Não inclui a geração distribuída (painéis em telhados e pequenas usinas ligadas à rede de distribuição).",
+        "observacao": "Usinas em operação, somadas por fonte; nomes de empreendimentos e de proprietários não entram (baixar_bases.py)."},
+        [{"coluna": "fonte", "titulo": "Fonte"}, {"coluna": "usinas", "titulo": "Usinas", "casas": 0},
+         {"coluna": "mw", "titulo": "Potência (MW)", "casas": 1}], linhas)
+    return f"aneel: {sum(n for n, _ in soma.values())} usinas em operação"
+
+
+CLASSES_WORLDCOVER = {
+    10: ("Árvores (nativas, plantadas ou pomares)", "natural=wood;landuse=forest|orchard"), 20: ("Arbustos", "natural=scrub|heath"),
+    30: ("Campo e pastagem", "landuse=meadow;natural=grassland"),
+    40: ("Lavoura", "landuse=farmland|greenhouse_horticulture|plant_nursery|vineyard"),
+    50: ("Área construída", "landuse=residential|industrial|commercial|farmyard"), 60: ("Solo exposto ou vegetação esparsa", ""),
+    70: ("Neve e gelo", ""), 80: ("Água permanente", ""), 90: ("Área úmida herbácea", ""), 95: ("Manguezal", ""), 100: ("Musgos e líquens", "")}
+
+
+def base_worldcover(local: Path, config: dict, de_novo: bool) -> str:
+    def ler_url(url, inicio, tamanho):
+        for tentativa in range(3):
+            pedido = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Range": f"bytes={inicio}-{inicio + tamanho - 1}"})
+            try:
+                with urllib.request.urlopen(pedido, timeout=60) as r:
+                    if r.status != 206:           # sem suporte a intervalo viria o arquivo inteiro
+                        raise ValueError("o servidor do WorldCover não aceitou baixar só um trecho")
+                    return r.read()
+            except urllib.error.HTTPError as erro:
+                if erro.code in (403, 404):
+                    return None                   # folha só de mar: não existe
+                if tentativa == 2:
+                    raise
+            except OSError:
+                if tentativa == 2:
+                    raise
+            time.sleep(2)
+
+    areas = worldcover.areas_por_classe(ler_url, config["municipio"]["bbox"], ler_limite(local))
+    if not areas:
+        raise ValueError("o WorldCover não cobre este município")
+    linhas = [[*CLASSES_WORLDCOVER.get(c, (f"Classe {c}", ""))[:1], round(m2 / 10_000, 1), CLASSES_WORLDCOVER.get(c, ("", ""))[1]]
+              for c, m2 in sorted(areas.items(), key=lambda i: -i[1])]
+    gravar_contexto(local, "worldcover", {
+        "nome": "ESA WorldCover 10 m 2021 (v200)", "orgao": "ESA", "url": "https://esa-worldcover.org", "licenca": "CC BY 4.0",
+        "tema": "uso-do-solo", "titulo": "Cobertura do solo por satélite (2021) e o que já está desenhado no OpenStreetMap",
+        "medida_osm": "ha", "nota": ("A classificação por satélite é automática e tem erros; as classes das duas fontes não são idênticas. "
+                                     "Serve para ver a ordem de grandeza do que falta desenhar."),
+        "observacao": "© ESA WorldCover project 2021, contém dados Copernicus Sentinel modificados (2021), processados pelo consórcio ESA WorldCover. "
+                      "Área por classe dentro do limite do município (baixar_bases.py)."},
+        [{"coluna": "classe", "titulo": "Classe"}, {"coluna": "hectares", "titulo": "Satélite (ha)", "casas": 0}, {"coluna": "filtro_osm"}],
+        linhas)
+    return f"worldcover: {sum(areas.values()) / 10_000:.0f} ha em {len(areas)} classes"
+
+
+# Bases e os países em que valem (None: qualquer um). A ordem importa: cnefe usa os setores.
 BASES = {"cnes": base_cnes, "setores": base_setores, "cnefe": base_cnefe, "faces": base_faces, "suas": base_suas,
-         "uf": base_uf}
+         "bc250": base_bc250, "pam": base_pam, "aneel": base_aneel, "uf": base_uf, "perfil": base_perfil, "worldcover": base_worldcover}
+MUNDIAIS = ("uf", "perfil", "worldcover")
+PAISES = {nome: (None if nome in MUNDIAIS else ("BR",)) for nome in BASES}
+
+
+def bases_do_pais(codigo: str) -> list[str]:
+    return [nome for nome, onde in PAISES.items() if onde is None or codigo in onde]
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", action="append", choices=list(BASES), help="só esta base (pode repetir; padrão: todas)")
+    ap.add_argument("--base", action="append", choices=list(BASES), help="só esta base (pode repetir; padrão: todas as do país)")
     ap.add_argument("--de-novo", action="store_true", help="baixar de novo, mesmo com o arquivo no cache")
     argumento_local(ap)
     args = ap.parse_args()
     local = args.local.resolve()
     config = ler_config(local)
-    falhas = 0
-    for nome in args.base or list(BASES):
+    falhas, do_pais = 0, bases_do_pais(pais(config))
+    fora = [b for b in args.base or [] if b not in do_pais]
+    if fora:
+        sys.exit(f"Base(s) que não existem para {pais(config)}: {', '.join(fora)}. Disponíveis: {', '.join(do_pais)}")
+    for nome in args.base or do_pais:
         print(f"{nome}...")
         try:
             print("  " + BASES[nome](local, config, args.de_novo))
+        except SemDados as aviso:
+            print(f"  nada a gravar: {aviso}")
         except (OSError, ValueError, KeyError, sqlite3.Error, zipfile.BadZipFile) as erro:
             falhas += 1
             print(f"  FALHOU: {erro}", file=sys.stderr)

@@ -30,7 +30,7 @@ from datetime import date
 from pathlib import Path
 
 from comum import (CATALOGO, INDICADORES, MAPAS, MOTOR, SITUACOES, TEMAS_DE_FUNDO, Tema, argumento_local, caminho_consulta, coordenadas, ler_csv,
-                   ler_esquemas, ler_temas, ler_toml, ponto_representativo, sobrenome_e_prenome, usar_versao_declarada)
+                   ler_esquemas, ler_temas, ler_toml, pais, ponto_representativo, sobrenome_e_prenome, usar_versao_declarada)
 
 RECORTES = {"municipio", "sede", "ambos"}
 COLUNAS_PROIBIDAS = {"cpf", "rg", "email", "e-mail", "telefone_pessoal", "celular", "matricula", "endereco_residencial"}
@@ -114,6 +114,14 @@ def erros_visuais(tema: dict) -> list[str]:
     return erros
 
 
+def _data_iso(valor) -> bool:
+    try:
+        date.fromisoformat(str(valor))
+        return True
+    except ValueError:
+        return False
+
+
 def verificar_config(local: Path, r: Relatorio) -> tuple[dict, list[Tema]]:
     try:
         config = ler_toml(local / "atlas.toml")
@@ -121,10 +129,13 @@ def verificar_config(local: Path, r: Relatorio) -> tuple[dict, list[Tema]]:
         r.erro(f"[config] atlas.toml ilegível ou ausente: {e}")
         return {}, []
     mun = config.get("municipio", {})
-    for chave in ("nome", "uf", "ibge", "osm_relacao", "bbox", "sede_bbox"):
+    brasil = pais(config) == "BR"
+    for chave in ("nome", *(("uf", "ibge") if brasil else ()), "osm_relacao", "bbox", "sede_bbox"):
         if chave not in mun:
             r.erro(f"[config] atlas.toml: falta municipio.{chave}")
-    if "ibge" in mun and not re.fullmatch(r"\d{7}", str(mun["ibge"])):
+    if not re.fullmatch(r"[A-Z]{2}", pais(config)):
+        r.erro("[config] atlas.toml: municipio.pais deve ser o código de duas letras do país (ISO 3166-1, ex.: \"PT\")")
+    if brasil and "ibge" in mun and not re.fullmatch(r"\d{7}", str(mun["ibge"])):
         r.erro("[config] atlas.toml: municipio.ibge deve ter 7 dígitos")
     for chave in ("bbox", "sede_bbox"):
         caixa = mun.get(chave, [])
@@ -170,6 +181,8 @@ def verificar_config(local: Path, r: Relatorio) -> tuple[dict, list[Tema]]:
     for tid, e in escolhas.items():
         if e.get("situacao", "planejado") not in SITUACOES:
             r.erro(f"[temas] {tid}: situação '{e.get('situacao')}' (use {list(SITUACOES)})")
+        if "revisado" in e and not _data_iso(e["revisado"]):
+            r.erro(f"[temas] {tid}: revisado deve ser a data da conferência do texto (AAAA-MM-DD)")
         if "recorte" in e and e["recorte"] not in RECORTES:
             r.erro(f"[temas] {tid}: recorte '{e['recorte']}' (use {sorted(RECORTES)})")
         if tid not in catalogo:
@@ -293,6 +306,19 @@ def verificar_oficiais(local: Path, config: dict, r: Relatorio) -> None:
         arq = pasta / str(fonte.get("arquivo", ""))
         if not arq.is_file():
             r.erro(f"[oficiais] {pasta.name}: arquivo declarado não existe: {fonte.get('arquivo')}")
+            continue
+        if fonte.get("papel") in ("contexto", "perfil"):    # tabela para mostrar, não para comparar
+            cab, linhas = ler_csv(arq)
+            if fonte["papel"] == "contexto":
+                pedidas = [c.get("coluna") for c in fonte.get("tabela", [])]
+                if not str(fonte.get("titulo", "")).strip() or not str(fonte.get("tema", "")).strip() or not pedidas:
+                    r.erro(f"[oficiais] {pasta.name}/fonte.toml: quadro de contexto pede 'tema', 'titulo' e 'tabela'")
+            else:
+                pedidas = ["chave", "indicador", "valor", "unidade", "ano"]
+            for c in pedidas:
+                if c not in cab:
+                    r.erro(f"[oficiais] {pasta.name}: a coluna '{c}' não está em {arq.name}")
+            verificar_dados_pessoais(f"oficiais/{pasta.name}/{arq.name}", cab, linhas, r)
             continue
         modo = fonte.get("comparacao", "itens")
         if modo not in MODOS_COMPARACAO:

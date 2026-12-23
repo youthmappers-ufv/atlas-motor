@@ -45,7 +45,7 @@ def main() -> int:
     if t.ativo and not prancha.exists():
         modelo = (MOTOR / "modelos" / "prancha.qmd").read_text(encoding="utf-8")
         for marca, valor in {"@@NUMERO@@": str(t.numero), "@@TITULO@@": t.titulo, "@@ID@@": t.id,
-                             "@@TEXTO@@": "*Texto da prancha a escrever pela equipe.*"}.items():
+                             "@@TEXTO@@": f"{{{{< include ../_gerado/{t.id}/abertura.md >}}}}"}.items():
             modelo = modelo.replace(marca, valor)
         prancha.parent.mkdir(parents=True, exist_ok=True)
         prancha.write_text(modelo, encoding="utf-8", newline="\n")

@@ -218,12 +218,13 @@ def montar_contagem(fonte: dict, totais: dict[str, float], unidades: list[dict],
     t_of, t_osm = sum(l["oficial"] for l in linhas), sum(l["osm"] for l in linhas)
     return {
         "modo": "contagem",
-        "fonte": {"nome": fonte.get("nome", ""), "orgao": fonte.get("orgao", ""), "data_acesso": str(fonte.get("data_acesso", ""))},
+        "fonte": {"nome": fonte.get("nome", ""), "orgao": fonte.get("orgao", ""), "data_acesso": str(fonte.get("data_acesso", "")),
+                  "nota": fonte.get("nota", "")},
         "rotulos": {"oficial": fonte.get("rotulo_oficial", "Itens na base oficial"),
                     "osm": fonte.get("rotulo_osm", "Objetos no OpenStreetMap")},
         "unidades": sorted(linhas, key=lambda l: l["n"]), "fora": fora,
         "resumo": {"oficial": t_of, "osm": t_osm, "cobertura": round(100 * t_osm / t_of, 1) if t_of else None,
-                   "unidades": len(linhas), "abaixo_da_metade": sum(1 for l in linhas if l["razao"] is not None and l["razao"] < 50)},
+                   "unidades": sum(1 for l in linhas if l["oficial"]), "abaixo_da_metade": sum(1 for l in linhas if l["razao"] is not None and l["razao"] < 50)},
     }
 
 
@@ -241,18 +242,43 @@ def nome_de_rua(nome: str) -> str:
     return t
 
 
+# Palavras de cada assunto da comparação por nomes (fonte.toml: assunto): ruas ou cursos d'água.
+ASSUNTOS = {
+    "logradouros": {
+        "item": "Logradouro", "itens": "Logradouros", "geometria": "Faces (km)", "objeto": "via", "rural": "vias rurais ou novas",
+        "nenhum": "nenhuma via com este nome no OSM: sem nome no mapa ou não mapeada",
+        "tipo": r"^(rua|avenida|praca|travessa|alameda|rodovia|estrada|acesso|saida)\s+"},
+    "cursos-dagua": {
+        "item": "Curso d'água", "itens": "Cursos d'água", "geometria": "Extensão (km)", "objeto": "curso d'água",
+        "rural": "córregos que a base não traz",
+        "nenhum": "nenhum curso d'água com este nome no OSM: sem nome no mapa ou não mapeado",
+        "tipo": r"^(corrego|ribeirao|riacho|rio|lagoa|represa|arroio|igarape|vereda|grota)\s+"},
+}
+
+
+def chaves_do_nome(nome: str) -> list[str]:
+    """O nome normalizado e, se ele traz duas formas ("Ribeirão da Cachoeira ou Curtume"), cada uma."""
+    chave = nome_de_rua(nome)
+    partes = chave.split(" ou ")
+    if len(partes) != 2:
+        return [chave]
+    tipo = partes[0].split(" ")[0]
+    return [chave, partes[0], partes[1], f"{tipo} {partes[1]}"]
+
+
 def montar_nomes(fonte: dict, oficiais: list[dict], feicoes: list[dict], geometrias: list[dict]) -> dict:
     """Comparação por nomes: cada logradouro com nome na base oficial existe, com o mesmo nome, no
     OpenStreetMap? oficiais: [{"nome", "km"}]; geometrias: faces de logradouro (para o mapa)."""
     from difflib import SequenceMatcher
+    assunto = ASSUNTOS.get(fonte.get("assunto", ""), ASSUNTOS["logradouros"])
     nomes_osm: dict[str, str] = {}
     for f in feicoes:
         nome = f["properties"]["tags"].get("name", "")
         if nome and nome_de_rua(nome):
             nomes_osm.setdefault(nome_de_rua(nome), nome)
     def miolo(chave: str) -> str:
-        """O nome sem o tipo de logradouro: é ele que distingue uma rua da outra."""
-        return re.sub(r"^(rua|avenida|praca|travessa|alameda|rodovia|estrada|acesso|saida)\s+", "", chave)
+        """O nome sem o tipo (rua, córrego): é ele que distingue um do outro."""
+        return re.sub(assunto["tipo"], "", chave)
 
     # "SEM DENOMINACAO" é como a base oficial marca a via sem nome: não é um nome a procurar no mapa.
     oficiais = [o for o in oficiais if "sem denominacao" not in nome_de_rua(o["nome"])]
@@ -260,9 +286,10 @@ def montar_nomes(fonte: dict, oficiais: list[dict], feicoes: list[dict], geometr
     for o in oficiais:
         chave = nome_de_rua(o["nome"])
         linha = {"nome": o["nome"], "km": o.get("km"), "n": None, "nome_osm": "", "motivo": ""}
-        if chave in nomes_osm:
-            usados.add(chave)
-            linha.update(situacao="ambas", nome_osm=nomes_osm[chave])
+        achada = next((c for c in chaves_do_nome(o["nome"]) if c in nomes_osm), None)
+        if achada:
+            usados.add(achada)
+            linha.update(situacao="ambas", nome_osm=nomes_osm[achada])
         else:
             n += 1
             # Pista de grafia: só pelo miolo do nome e só se ele for longo o bastante ("Rua A" e
@@ -271,15 +298,16 @@ def montar_nomes(fonte: dict, oficiais: list[dict], feicoes: list[dict], geometr
             parecido = max(((SequenceMatcher(None, m, miolo(k)).ratio(), k) for k in nomes_osm), default=(0, ""))
             motivo = (f"nome parecido no OSM: \"{nomes_osm[parecido[1]]}\" (conferir a grafia)"
                       if parecido[0] >= 0.8 and len(m) >= 5
-                      else "nenhuma via com este nome no OSM: sem nome no mapa ou não mapeada")
+                      else assunto["nenhum"])
             linha.update(situacao="so_oficial", n=n, motivo=motivo)
         linhas.append(linha)
     so_osm = [{"nome": original} for chave, original in sorted(nomes_osm.items(), key=lambda kv: kv[1]) if chave not in usados]
     situacao_de = {nome_de_rua(l["nome"]): l["situacao"] for l in linhas}
     n_of, n_ambas = len(linhas), sum(1 for l in linhas if l["situacao"] == "ambas")
     return {
-        "modo": "nomes",
-        "fonte": {"nome": fonte.get("nome", ""), "orgao": fonte.get("orgao", ""), "data_acesso": str(fonte.get("data_acesso", ""))},
+        "modo": "nomes", "assunto": assunto,
+        "fonte": {"nome": fonte.get("nome", ""), "orgao": fonte.get("orgao", ""), "data_acesso": str(fonte.get("data_acesso", "")),
+                  "nota": fonte.get("nota", "")},
         "oficiais": linhas, "so_osm": so_osm,
         "faces": [{"geometry": g["geometry"], "nome": g["properties"].get("nome", ""),
                    "situacao": (situacao_de.get(nome_de_rua(g["properties"]["nome"]), "sem_nome")
@@ -305,8 +333,9 @@ def quadro(comp: dict) -> str:
                   ("Setores com menos da metade mapeada", f"{r['abaixo_da_metade']} de {r['unidades']}"),
                   ("**Razão do mapa** (OpenStreetMap ÷ base oficial)", f"**{porcentagem(r['cobertura'])}**")]
     else:
-        linhas = [(f"Logradouros com nome na base oficial ({texto_md(f['orgao'])})", numero(r["oficial"], 0)),
-                  ("Nomes de via no OpenStreetMap", numero(r["osm"], 0)),
+        a = comp["assunto"]
+        linhas = [(f"{a['itens']} com nome na base oficial ({texto_md(f['orgao'])})", numero(r["oficial"], 0)),
+                  (f"Nomes de {a['objeto']} no OpenStreetMap", numero(r["osm"], 0)),
                   ("Nome nas duas fontes", numero(r["ambas"], 0)),
                   ("Nome só na base oficial (falta no mapa)", numero(r["so_oficial"], 0)),
                   ("Nome só no OpenStreetMap (falta na base ou a conferir)", numero(r["so_osm"], 0)),
@@ -314,6 +343,8 @@ def quadro(comp: dict) -> str:
     corpo = "\n".join(f"| {a} | {b} |" for a, b in linhas)
     nota = (f"\n{comp['fora']} objeto(s) do OpenStreetMap ficam fora de todos os setores e não entram na conta.\n"
             if comp.get("fora") else "")
+    if f.get("nota"):
+        nota += f"\n{f['nota']}\n"
     return f"| Comparação com a base oficial | Quantidade |\n|:--|--:|\n{corpo}\n{nota}"
 
 
@@ -324,20 +355,25 @@ def tabela_faltas(comp: dict, maximo: int = 60) -> str:
     if modo == "itens":
         return tabela_so_oficial(comp, maximo)
     if modo == "contagem":
-        linhas = comp["unidades"][:maximo]
+        com_algo = [l for l in comp["unidades"] if l["oficial"] or l["osm"]]     # 0 e 0 não é falta
+        linhas = com_algo[:maximo]
         r = comp["rotulos"]
         partes = ["\n**Setores censitários, da maior falta para a menor.** O número é o do setor no mapa de comparação.\n",
                   f"| Nº | Setor | Situação | {r['oficial']} | {r['osm']} | Razão |\n|:-|:----|:--|--:|--:|--:|\n"
                   + "\n".join(f"| {l['n']} | {l['unidade']} | {texto_md(l['situacao'])} | {numero(l['oficial'], 0)} | "
                               f"{numero(l['osm'], 0)} | {porcentagem(l['razao'])} |" for l in linhas) + "\n"]
-        if len(comp["unidades"]) > maximo:
-            partes.append(f"\n… e mais {len(comp['unidades']) - maximo} (lista completa no arquivo de comparação).\n")
+        vazios = len(comp["unidades"]) - len(com_algo)
+        if vazios:
+            partes.append(f"\n{'Um setor' if vazios == 1 else f'Outros {vazios} setores'} sem itens nas duas fontes.\n")
+        if len(com_algo) > maximo:
+            partes.append(f"\n… e mais {len(com_algo) - maximo} (lista completa no arquivo de comparação).\n")
         return "\n".join(partes)
     faltam = [o for o in comp["oficiais"] if o["situacao"] == "so_oficial"]
     if not faltam:
         return ""
-    partes = [f"\n**Só na base oficial: logradouros cujo nome não está no mapa** ({len(faltam)}).\n",
-              "| Nº | Logradouro | Faces (km) | Pista |\n|:-|:------|--:|:--------|\n"
+    a = comp["assunto"]
+    partes = [f"\n**Só na base oficial: {a['itens'].lower()} cujo nome não está no mapa** ({len(faltam)}).\n",
+              f"| Nº | {a['item']} | {a['geometria']} | Pista |\n|:-|:------|--:|:--------|\n"
               + "\n".join(f"| {o['n']} | {texto_md(o['nome'])} | {numero(o['km'] or 0, 2)} | {texto_md(o['motivo'])} |"
                           for o in faltam[:maximo]) + "\n"]
     if len(faltam) > maximo:
@@ -354,8 +390,9 @@ def tabela_sobras(comp: dict, maximo: int = 40) -> str:
         return ""
     nomes = [texto_md(o["nome"]) for o in comp["so_osm"]]
     resto = f" … e mais {len(nomes) - maximo}." if len(nomes) > maximo else ""
-    return (f"\n**Só no OpenStreetMap: nomes de via sem logradouro igual na base oficial** ({len(nomes)}). Podem ser vias "
-            "rurais ou novas, ou grafias diferentes: conferir.\n\n" + "; ".join(nomes[:maximo]) + "." + resto + "\n")
+    a = comp["assunto"]
+    return (f"\n**Só no OpenStreetMap: nomes de {a['objeto']} sem igual na base oficial** ({len(nomes)}). Podem ser "
+            f"{a['rural']}, ou grafias diferentes: conferir.\n\n" + "; ".join(nomes[:maximo]) + "." + resto + "\n")
 
 
 def geojson_modo(comp: dict) -> str:

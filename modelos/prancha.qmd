@@ -5,6 +5,8 @@
      legenda, indicadores, lacunas e fonte. Para montar a prancha do seu jeito (texto entre
      as partes, seções, outro tamanho de mapa, imagens próprias), troque o include único por
      partes de _gerado/@@ID@@/: mapa-municipio, mapa-sede, legenda, indicadores, lacunas, fonte.
+     O include de abertura.md é um texto-modelo: troque-o pelo texto da equipe ou, se ele servir, confira-o
+     e registre a data no temas.toml ([tema.@@ID@@] revisado = "AAAA-MM-DD").
      Guia: docs/pranchas.md do atlas-motor. -->
 @@TEXTO@@
 

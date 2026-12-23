@@ -20,18 +20,31 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib import font_manager  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
 from comparacao import CLASSES_RAZAO, CORES_NOMES, SEM_BASE  # noqa: E402
 from comum import (Tema, area_m2, argumento_local, ler_config, ler_limite, ler_temas, linhas_de, poligonos_de,  # noqa: E402
-                   ponto_representativo)
+                   ponto_representativo, regiao)
 from indicadores import calcular, ler_feicoes  # noqa: E402
+
+# Nomes em outros alfabetos: a DejaVu Sans não tem japonês, chinês, coreano, tailandês nem devanágari.
+# Vale a primeira fonte instalada que tiver a letra.
+FONTES_DE_RESERVA = ("Noto Sans CJK JP", "Noto Sans CJK SC", "Yu Gothic", "Microsoft YaHei", "Malgun Gothic", "Hiragino Sans",
+                     "Noto Sans Devanagari", "Noto Sans Thai", "Nirmala UI", "Leelawadee UI", "Segoe UI", "Arial Unicode MS")
+_instaladas = {f.name for f in font_manager.fontManager.ttflist}
+plt.rcParams["font.family"] = ["DejaVu Sans"] + [f for f in FONTES_DE_RESERVA if f in _instaladas]
 
 # Cores fixas do mapa (fundo, limite, textos); a cor dos objetos vem do tema (catálogo: cor).
 BORDO, CINZA, CLARO, AGUA, VIA_FUNDO = "#7A1C1C", "#303030", "#F4F1E8", "#3A7BD5", "#C9C9C9"
 FALTA = "#C62828"                                 # itens só na base oficial (lacunas do mapa)
-ROTULOS_MAX = 14                                  # acima disso os nomes não cabem no mapa
+ROTULOS_MAX = 40                                  # acima disso o mapa viraria uma lista de nomes
+MUITOS_PONTOS = 150                               # acima disso os símbolos encolhem, para não virarem mancha
+ALTURA_MAX = 9.0                                  # polegadas: município comprido no sentido norte-sul
+ESCALAS_KM = (100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1)
+# Ordem em que os nomes das localidades disputam espaço no mapa.
+ORDEM_LUGARES = ("city", "town", "village", "hamlet", "locality", "isolated_dwelling")
 GRADE = "#8A8A8A"                                 # linhas e rótulos da grade de coordenadas
 # Passos da grade, em segundos de arco: vale o maior que ainda dá pelo menos três linhas no mapa.
 PASSOS_GRADE = (3600, 1800, 900, 600, 300, 120, 60, 30, 15, 10, 5)
@@ -61,7 +74,7 @@ def rotulo_da_grade(segundos: int, eixo: str, passo: int) -> str:
 
 def _grade(ax, cx: tuple) -> None:
     """Grade de coordenadas geográficas: linhas finas e os valores junto às bordas esquerda
-    (latitude) e superior (longitude). Os cantos ficam livres para legenda, norte e escala."""
+    (latitude) e superior (longitude). Os cantos ficam livres para o norte e a escala."""
     s, o, n, l = cx
     passo = passo_da_grade(min(n - s, l - o))
     estilo = dict(color=GRADE, lw=0.3, alpha=0.55, zorder=1.2)
@@ -70,12 +83,12 @@ def _grade(ax, cx: tuple) -> None:
     for k in range(math.ceil(s * 3600 / passo), math.floor(n * 3600 / passo) + 1):
         y = k * passo / 3600
         ax.plot([o, l], [y, y], **estilo)
-        if 0.16 < (y - s) / (n - s) < 0.72:        # abaixo da legenda e acima da escala
+        if 0.1 < (y - s) / (n - s) < 0.97:         # acima da escala
             ax.text(o + (l - o) * 0.008, y, rotulo_da_grade(k * passo, "lat", passo), ha="left", va="center", **texto)
     for k in range(math.ceil(o * 3600 / passo), math.floor(l * 3600 / passo) + 1):
         x = k * passo / 3600
         ax.plot([x, x], [s, n], **estilo)
-        if 0.42 < (x - o) / (l - o) < 0.88:        # à direita da legenda e antes do norte
+        if 0.05 < (x - o) / (l - o) < 0.88:        # antes do norte
             ax.text(x, n - (n - s) * 0.008, rotulo_da_grade(k * passo, "lon", passo), ha="center", va="top", **texto)
 
 
@@ -126,12 +139,41 @@ def _encarte(ax, local: Path, recorte: str, config: dict) -> None:
         cy = [y for anel in destaque for _, y in anel]
         ins.scatter([(min(cx) + max(cx)) / 2], [(min(cy) + max(cy)) / 2], s=42, facecolors="none", edgecolors=FALTA,
                     linewidths=0.8)
-        titulo = f"Localização em {config['municipio'].get('uf', 'o estado')}"
+        titulo = f"Localização em {regiao(config) or 'na região'}"
     else:
         ax_x, ax_y = zip(*marca)
         ins.fill(ax_x, ax_y, facecolor=FALTA, edgecolor=FALTA, linewidth=0.8, alpha=0.9)
         titulo = "Localização no município"
     ins.set_title(titulo, fontsize=5, color=CINZA, pad=2)
+
+
+class Espaco:
+    """Áreas do mapa já ocupadas por texto (em pontos tipográficos): um nome só entra onde cabe."""
+
+    def __init__(self, ax, cx: tuple) -> None:
+        self.s, self.o, self.n, self.l = cx
+        largura, altura = ax.figure.get_size_inches() * 72
+        self.px, self.py = largura / (self.l - self.o), altura / (self.n - self.s)
+        self.largura, self.altura = largura, altura
+        # norte (em cima, à direita) e escala (embaixo, à esquerda)
+        self.ocupadas = [(largura * 0.92, altura * 0.86, largura, altura), (0, 0, largura * 0.32, altura * 0.08)]
+
+    def ponto(self, x: float, y: float) -> tuple[float, float]:
+        return (x - self.o) * self.px, (y - self.s) * self.py
+
+    def reservar(self, x0: float, y0: float, x1: float, y1: float) -> bool:
+        """Ocupa o retângulo se ele cabe no mapa e não encosta em outro."""
+        if x0 < 0 or y0 < 0 or x1 > self.largura or y1 > self.altura:
+            return False
+        if any(x0 < c and a < x1 and y0 < d and b < y1 for a, b, c, d in self.ocupadas):
+            return False
+        self.ocupadas.append((x0, y0, x1, y1))
+        return True
+
+
+def largura_do_texto(texto: str, corpo: float) -> float:
+    """Largura aproximada em pontos; letras de alfabetos largos (japonês, chinês, coreano) contam o dobro."""
+    return sum(1.0 if ord(c) > 0x2E80 else 0.54 for c in texto) * corpo
 
 
 def _base(local: Path, recorte: str, config: dict, vias_de_fundo: bool):
@@ -140,7 +182,10 @@ def _base(local: Path, recorte: str, config: dict, vias_de_fundo: bool):
     s, o, n, l = caixa(recorte, config)
     fx = math.cos(math.radians((s + n) / 2))
     largura = 7.0
-    fig, ax = plt.subplots(figsize=(largura, largura * (n - s) / ((l - o) * fx)), dpi=200)
+    altura = largura * (n - s) / ((l - o) * fx)
+    if altura > ALTURA_MAX:
+        largura, altura = largura * ALTURA_MAX / altura, ALTURA_MAX
+    fig, ax = plt.subplots(figsize=(largura, altura), dpi=200)
     ax.set_xlim(o, l)
     ax.set_ylim(s, n)
     ax.set_aspect(1 / fx)
@@ -159,11 +204,22 @@ def _base(local: Path, recorte: str, config: dict, vias_de_fundo: bool):
             for linha in linhas_de(f["geometry"]):
                 xs, ys = zip(*linha)
                 ax.plot(xs, ys, color=VIA_FUNDO, lw=0.9 if recorte == "sede" else 0.35, zorder=1.5)
+    espaco = Espaco(ax, (s, o, n, l))
+    ax.espaco = espaco                             # os nomes dos objetos (_rotular) respeitam os das localidades
+    if recorte == "sede" or ler_uf(local):
+        espaco.reservar(espaco.largura * 0.76, 0, espaco.largura, espaco.altura * 0.3)        # encarte
     if recorte != "sede":
-        for f in ler_feicoes(local, "localizacao"):
-            nome = f["properties"]["tags"].get("name")
-            if nome and f["geometry"]["type"] == "Point":
-                x, y = f["geometry"]["coordinates"]
+        lugares = [f for f in ler_feicoes(local, "localizacao")
+                   if f["properties"]["tags"].get("name") and f["geometry"]["type"] == "Point"]
+        def peso(f):
+            lugar = f["properties"]["tags"].get("place")
+            return ORDEM_LUGARES.index(lugar) if lugar in ORDEM_LUGARES else len(ORDEM_LUGARES)
+        for f in sorted(lugares, key=peso):
+            nome = f["properties"]["tags"]["name"]
+            x, y = f["geometry"]["coordinates"]
+            px, py = espaco.ponto(x, y)
+            meia, base = largura_do_texto(nome, 6.5) / 2, py + espaco.altura * 0.012
+            if espaco.reservar(px - meia, base, px + meia, base + 8):
                 ax.text(x, y + (n - s) * 0.012, nome, ha="center", va="bottom", fontsize=6.5, color=CINZA,
                         style="italic", zorder=8)
     _grade(ax, (s, o, n, l))
@@ -178,14 +234,30 @@ def _legenda_de_fundo(itens: list, recorte: str, vias_de_fundo: bool) -> None:
         itens.append(Line2D([], [], color=BORDO, lw=1.2, ls=(0, (5, 2)), label="Limite do município"))
 
 
+def _legenda(fig, ax, itens: list) -> None:
+    """Legenda numa faixa abaixo do mapa: dentro dele, cobriria parte do município."""
+    largura, altura = fig.get_size_inches()
+    opcoes = dict(handles=itens, loc="lower left", bbox_to_anchor=(0.012, 0.0), fontsize=6.5, frameon=False,
+                  labelcolor=CINZA, borderpad=0.5, columnspacing=1.6, handletextpad=0.6)
+    for colunas in range(min(6, len(itens)), 0, -1):
+        legenda = fig.legend(ncol=colunas, **opcoes)
+        caixa_px = legenda.get_window_extent(fig.canvas.get_renderer())
+        if caixa_px.width <= largura * fig.dpi * 0.98 or colunas == 1:
+            break
+        legenda.remove()
+    faixa = caixa_px.height / fig.dpi
+    fig.set_size_inches(largura, altura + faixa)
+    ax.set_position([0, faixa / (altura + faixa), 1, altura / (altura + faixa)])
+
+
 def _finalizar(fig, ax, itens: list, recorte: str, config: dict, saida: Path) -> Path:
-    """Legenda (só do que aparece), escala (0,5 km na sede, 5 km no município), norte e atribuição."""
+    """Legenda (só do que aparece, abaixo do mapa), escala (até um quarto da largura), norte e atribuição."""
     s, o, n, l = caixa(recorte, config)
     fx = math.cos(math.radians((s + n) / 2))
     if itens:
-        ax.legend(handles=itens, loc="upper left", fontsize=6.5, frameon=True, framealpha=0.92, facecolor="white",
-                  edgecolor="#BBBBBB", borderpad=0.7, labelcolor=CINZA).set_zorder(9)
-    km = 0.5 if recorte == "sede" else 5
+        _legenda(fig, ax, itens)
+    largura_km = (l - o) * 111.32 * fx
+    km = next((k for k in ESCALAS_KM if k <= largura_km / 4), ESCALAS_KM[-1])
     dx = km / (111.32 * fx)
     x0, y0 = o + (l - o) * 0.04, s + (n - s) * 0.04
     ax.plot([x0, x0 + dx], [y0, y0], color=CINZA, lw=2, zorder=7)
@@ -203,86 +275,110 @@ def _finalizar(fig, ax, itens: list, recorte: str, config: dict, saida: Path) ->
 
 
 def _rotular(ax, pontos: list[tuple[float, float, str]], cx: tuple, cor: str = CINZA) -> None:
-    """Nomes ao lado dos pontos, quando são poucos o bastante para caber (ROTULOS_MAX)."""
-    s, o, n, l = cx
+    """Nomes ao lado dos pontos, quando são poucos (ROTULOS_MAX). Cada um tenta quatro posições em
+    volta do ponto; o que não acha lugar fica sem nome (a lista completa está no mapa do site)."""
     visiveis = [(x, y, t) for x, y, t in pontos if t and na_caixa(x, y, cx)]
     if not visiveis or len(visiveis) > ROTULOS_MAX:
         return
+    espaco = ax.espaco
     for x, y, texto in visiveis:
-        direita = x < o + (l - o) * 0.72           # perto da borda direita, o nome vai para a esquerda
-        ax.annotate(texto if len(texto) <= 34 else texto[:32] + "…", (x, y),
-                    xytext=(5 if direita else -5, 4), textcoords="offset points", ha="left" if direita else "right",
-                    fontsize=5.5, color=cor, zorder=8,
-                    bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.75))
+        texto = texto if len(texto) <= 34 else texto[:32] + "…"
+        px, py = espaco.ponto(x, y)
+        largura = largura_do_texto(texto, 5.5) + 2
+        for dx, dy in ((5, 4), (-5, 4), (5, -9), (-5, -9)):
+            x0 = px + dx if dx > 0 else px + dx - largura
+            if espaco.reservar(x0, py + dy - 1, x0 + largura, py + dy + 6.5):
+                ax.annotate(texto, (x, y), xytext=(dx, dy), textcoords="offset points", ha="left" if dx > 0 else "right",
+                            fontsize=5.5, color=cor, zorder=8,
+                            bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.75))
+                break
 
 
 def desenhar(local: Path, tema: Tema, recorte: str, config: dict, saida: Path) -> Path:
-    """O tema no OpenStreetMap."""
+    """O tema no OpenStreetMap, nas cores das classes do catálogo (ou só na do tema, sem classes)."""
     cx = caixa(recorte, config)
     fundo = tema.mapa != "linhas"
     fig, ax = _base(local, recorte, config, fundo)
-    cor = tema.cor
-    cheios, vazios, tem = [], [], set()            # tem: o que foi desenhado, para a legenda
-    usadas = set()                                 # classes de cor que apareceram (temas com classes)
+    cor, OUTROS = tema.cor, "Outros"
+    cor_de = {r: c for r, c, _ in tema.classes} | {OUTROS: cor}
+    pontos: dict[str, list] = {}                   # classe -> [(x, y, nome)]
+    em_linha, em_area, tem = set(), set(), set()   # o que foi desenhado, para a legenda
     opaco = 0.75 if tema.classes else 0.5          # com classes, a cor precisa se distinguir das vizinhas
     feicoes = ler_feicoes(local, tema.id)
     if tema.mapa == "areas":                       # as maiores primeiro: a área pequena fica por cima da que a contém
         feicoes = sorted(feicoes, key=lambda f: -area_m2(f["geometry"]) if poligonos_de(f["geometry"]) else 0)
+
+    def visivel(partes) -> bool:                   # na legenda, só o que aparece neste recorte
+        return any(na_caixa(p[0], p[1], cx) for parte in partes for p in parte)
+
     for f in feicoes:
         g, tags = f["geometry"], f["properties"]["tags"]
+        achada = tema.classe(tags)
+        classe = achada[0] if achada else OUTROS
         if linhas_de(g):
+            agua = "waterway" in tags and not achada
+            principal = tags.get("highway", "").startswith(("motorway", "trunk", "primary", "secondary"))
+            rio = tags.get("waterway") == "river"
             for linha in linhas_de(g):
                 xs, ys = zip(*linha)
-                if "waterway" in tags:
-                    ax.plot(xs, ys, color=AGUA, lw=0.7, zorder=2)
-                    tem.add("agua")
-                else:
-                    principal = tags.get("highway", "").startswith(("trunk", "primary", "secondary"))
-                    ax.plot(xs, ys, color=cor if tema.mapa in ("linhas", "areas") else "#9E9E9E",
-                            lw=1.1 if principal else 0.4, zorder=3)
-                    tem.add("linhas")
+                ax.plot(xs, ys, color=AGUA if agua else cor_de[classe] if achada or tema.mapa != "pontos" else "#9E9E9E",
+                        lw=1.1 if principal or rio else 0.7 if "waterway" in tags or tema.mapa != "linhas" else 0.4,
+                        zorder=2 if agua else 3)
+            if visivel(linhas_de(g)):
+                tem.add("agua") if agua else em_linha.add(classe)
             continue
         if poligonos_de(g):
-            agua = tags.get("natural") in ("water", "wetland") or "water" in tags
-            classe = None if agua else tema.classe(tags)
+            agua = (tags.get("natural") in ("water", "wetland") or "water" in tags) and not achada
             for poligono in poligonos_de(g):
                 xs, ys = zip(*poligono[0])
-                ax.fill(xs, ys, color=AGUA if agua else classe[1] if classe else cor,
-                        alpha=opaco if tema.mapa == "areas" else 0.35, lw=0, zorder=2)
-            if classe:
-                usadas.add(classe[0])
-            else:
-                tem.add("corpos" if agua else "areas")
+                ax.fill(xs, ys, color=AGUA if agua else cor_de[classe], alpha=opaco if tema.mapa == "areas" else 0.35, lw=0, zorder=2)
             if tema.mapa == "areas":               # no mapa de áreas, a área é o objeto: sem ponto no centro
+                if visivel([p[0] for p in poligonos_de(g)]):
+                    tem.add("corpos") if agua else em_area.add(classe)
                 continue
         x, y = ponto_representativo(g)
-        (cheios if tags.get("name") else vazios).append((x, y, tags.get("name", "")))
-    if cheios:
-        ax.scatter([p[0] for p in cheios], [p[1] for p in cheios], s=22, color=cor, edgecolors="white",
-                   linewidths=0.6, zorder=5)
-    if vazios:
-        ax.scatter([p[0] for p in vazios], [p[1] for p in vazios], s=14, facecolors="white", edgecolors=cor,
-                   linewidths=0.9, zorder=5)
+        if na_caixa(x, y, cx):
+            pontos.setdefault(classe, []).append((x, y, tags.get("name", "")))
+    # As classes mais numerosas por baixo e com símbolo menor: não escondem as outras.
+    com_nome = sem_nome = False
+    for k, (classe, lista) in enumerate(sorted(pontos.items(), key=lambda i: -len(i[1]))):
+        fator = min(1.0, max(0.3, (MUITOS_PONTOS / len(lista)) ** 0.5))
+        cheios, vazios = [p for p in lista if p[2]], [p for p in lista if not p[2]]
+        if cheios:
+            com_nome = True
+            ax.scatter([p[0] for p in cheios], [p[1] for p in cheios], s=22 * fator, color=cor_de[classe], edgecolors="white",
+                       linewidths=0.6 * fator, zorder=5 + k / 100)
+        if vazios:
+            sem_nome = True
+            ax.scatter([p[0] for p in vazios], [p[1] for p in vazios], s=14 * fator, facecolors="white", edgecolors=cor_de[classe],
+                       linewidths=0.9 * fator, zorder=5 + k / 100)
     if recorte == "sede":
-        _rotular(ax, cheios, cx)
+        _rotular(ax, [p for lista in sorted(pontos.values(), key=len) for p in lista], cx)
 
     itens = []
-    if cheios:
-        itens.append(Line2D([], [], marker="o", ls="", color=cor, markeredgecolor="white", markersize=5.5,
-                            label="Com nome no mapa"))
-    if vazios:
-        itens.append(Line2D([], [], marker="o", ls="", markerfacecolor="white", markeredgecolor=cor, markersize=4.5,
+    for classe in [r for r, _, _ in tema.classes] + [OUTROS]:
+        if classe == OUTROS and not tema.classes:
+            continue
+        if classe in em_area:
+            itens.append(Patch(facecolor=cor_de[classe], alpha=opaco, lw=0, label=classe))
+        elif classe in pontos:
+            itens.append(Line2D([], [], marker="o", ls="", color=cor_de[classe], markeredgecolor="white", markersize=5.5, label=classe))
+        elif classe in em_linha:
+            itens.append(Line2D([], [], color=cor_de[classe] if classe != OUTROS or tema.mapa != "pontos" else "#9E9E9E", lw=1.4, label=classe))
+    if not tema.classes:
+        if em_area:
+            itens.append(Patch(facecolor=cor, alpha=opaco, lw=0, label="Áreas do tema"))
+        if em_linha:
+            itens.append(Line2D([], [], color=cor if tema.mapa != "pontos" else "#9E9E9E", lw=1.1,
+                                label="Vias do tema" if tema.mapa == "linhas" else "Linhas do tema"))
+    neutro = CINZA if tema.classes else cor        # com classes, cheio e vazado valem para todas as cores
+    if com_nome:
+        itens.append(Line2D([], [], marker="o", ls="", color=neutro, markeredgecolor="white", markersize=5.5, label="Com nome no mapa"))
+    if sem_nome:
+        itens.append(Line2D([], [], marker="o", ls="", markerfacecolor="white", markeredgecolor=neutro, markersize=4.5,
                             label="Sem nome no mapa"))
-    itens += [Patch(facecolor=c, alpha=opaco, lw=0, label=rotulo) for rotulo, c, _ in tema.classes if rotulo in usadas]
-    if "areas" in tem:
-        itens.append(Patch(facecolor=cor, alpha=opaco if tema.mapa == "areas" else 0.35, lw=0,
-                           label="Outros usos" if tema.classes else
-                           "Áreas do tema" if tema.mapa == "areas" else "Área do objeto"))
     if "corpos" in tem:
         itens.append(Patch(facecolor=AGUA, alpha=0.5, lw=0, label="Corpos d'água"))
-    if "linhas" in tem:
-        itens.append(Line2D([], [], color=cor if tema.mapa in ("linhas", "areas") else "#9E9E9E", lw=1.1,
-                            label="Vias do tema" if tema.mapa == "linhas" else "Linhas do tema"))
     if "agua" in tem:
         itens.append(Line2D([], [], color=AGUA, lw=0.9, label="Cursos d'água"))
     _legenda_de_fundo(itens, recorte, fundo)

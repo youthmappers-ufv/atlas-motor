@@ -1,6 +1,6 @@
 # Identidade visual do atlas (opcional)
 
-Sem esta pasta (ou só com este LEIAME), o atlas usa a identidade do Programa Youthmappers UFV.
+Sem esta pasta (ou só com este LEIAME), o atlas usa a identidade padrão do motor (Programa Youthmappers UFV).
 
 Para usar a identidade da prefeitura parceira no site e no PDF:
 

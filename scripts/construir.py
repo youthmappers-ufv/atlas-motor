@@ -34,13 +34,14 @@ import time
 from datetime import date
 from pathlib import Path
 
+import conteudo
 from comparacao import csv_modo as csv_comparacao
 from comparacao import geojson_modo as geojson_comparacao
 from comparacao import quadro, resumo_curto, tabela_faltas, tabela_sobras
-from comum import (MOTOR, argumento_local, data_br, ler_config, ler_temas, numero, porcentagem, sobrenome_e_prenome, texto_md,
+from comum import (MOTOR, PROGRAMA, argumento_local, data_br, ler_config, ler_temas, nome_completo, numero, porcentagem, sobrenome_e_prenome, texto_md,
                    tirar_somente_leitura, usar_versao_declarada, versao_motor)
 from indicadores import calcular
-from identidade import gerar as gerar_identidade
+from identidade import gerar as gerar_identidade, tex_cjk
 from validar import verificar
 
 PRESERVAR = {".quarto", "_site", "_freeze"}
@@ -51,11 +52,12 @@ def tabela(linhas: list[tuple[str, str]]) -> str:
     return f"| Indicador | Valor |\n|:--|--:|\n{corpo}\n"
 
 
-TRECHOS = ("interativo", "mapa-municipio", "mapa-sede", "legenda", "indicadores", "comparacao-municipio",
-           "comparacao-sede", "resumo", "lacunas", "so-osm", "fonte")
+TRECHOS = ("interativo", "mapa-municipio", "mapa-sede", "legenda", "perfil", "indicadores", "classes", "prioridades",
+           "contexto", "comparacao-municipio", "comparacao-sede", "resumo", "lacunas", "so-osm", "campo", "eventos", "fonte")
 
 
-def trechos_tema(tema, res: dict, figuras: list[tuple[str, str, str]], retrato: dict, config: dict) -> dict[str, str]:
+def trechos_tema(tema, res: dict, figuras: list[tuple[str, str, str]], retrato: dict, config: dict,
+                 local: Path | None = None) -> dict[str, str]:
     """Partes geradas de uma prancha, cada uma incluível sozinha (_gerado/<tema>/<parte>.md).
     Partes que não se aplicam (ex.: mapa-sede num tema só do município) ficam vazias.
 
@@ -78,6 +80,13 @@ def trechos_tema(tema, res: dict, figuras: list[tuple[str, str, str]], retrato: 
     # "legenda" fica vazia: a legenda é desenhada dentro de cada mapa (mapas.py). O trecho continua
     # existindo para as pranchas que o incluem em separado.
     t["indicadores"] = tabela(res["linhas"])
+    if local:                                     # partes que leem outros dados do município (conteudo.py)
+        t["perfil"] = conteudo.perfil(local, config) if tema.id == "localizacao" else ""
+        t["classes"] = conteudo.classes(local, tema)
+        t["prioridades"] = conteudo.prioridades(local, tema, res)
+        t["contexto"] = conteudo.contexto(local, tema)
+        t["campo"] = conteudo.campo(local, tema)
+        t["eventos"] = conteudo.eventos(local, tema)
     if comp:
         t["resumo"] = "\n" + quadro(comp)
         t["lacunas"] = tabela_faltas(comp)
@@ -205,9 +214,14 @@ def evolucao(local: Path, ativos: list, maximo: int = 6) -> str:
             "base oficial, a proporção dos itens oficiais encontrados no mapa.\n")
 
 
+def juntar(partes: dict[str, str]) -> str:
+    """A prancha gerada inteira (_gerado/<tema>.md): todas as partes, na ordem. A abertura fica de
+    fora: é o texto da prancha, que a equipe troca pelo seu."""
+    return "\n".join(p for p in partes.values() if p)
+
+
 def trecho_tema(tema, res: dict, figuras: list[tuple[str, str, str]], retrato: dict, config: dict) -> str:
-    """A prancha gerada inteira (_gerado/<tema>.md): todas as partes, na ordem."""
-    return "\n".join(p for p in trechos_tema(tema, res, figuras, retrato, config).values() if p)
+    return juntar(trechos_tema(tema, res, figuras, retrato, config))
 
 
 def versao_local(local: Path) -> str:
@@ -253,8 +267,8 @@ def sobrenome_primeiro(nome: str) -> str:
 def dados_citacao(config: dict) -> dict:
     """Partes da referência do atlas, comuns à ABNT e ao BibLaTeX."""
     mun, pub = config["municipio"], config["publicacao"]
-    autoria, coord = pub.get("autoria", "Programa Youthmappers UFV"), pub.get("coordenacao", "")
-    orgao, _, campus = pub.get("instituicao", "Universidade Federal de Viçosa — Campus Rio Paranaíba").partition(" — ")
+    autoria, coord = pub.get("autoria", PROGRAMA["autoria"]), pub.get("coordenacao", "")
+    orgao, _, campus = pub.get("instituicao", PROGRAMA["instituicao"]).partition(" — ")
     return {"titulo": f"Atlas Colaborativo de {mun['nome']}", "autoria": autoria, "coord": coord,
             "local": campus.removeprefix("Campus ").strip(), "editora": f"{orgao}, {autoria}" if coord else orgao,
             "site": f"https://{pub['dominio']}/" if pub.get("dominio") else pub.get("url", ""),
@@ -365,20 +379,20 @@ def badges(resumo: list, base_osm: str) -> dict[str, dict]:
 def escrever_quarto(livro: Path, config: dict, ativos: list, edicao: str = "") -> None:
     mun, pub = config["municipio"], config["publicacao"]
     capitulos = "\n".join(f"        - pranchas/{t.prancha}" for t in ativos) or "        - index.qmd"
-    autoria, coord = pub.get("autoria", "Programa Youthmappers UFV"), pub.get("coordenacao", "")
+    autoria, coord = pub.get("autoria", PROGRAMA["autoria"]), pub.get("coordenacao", "")
     autores = [f"{coord} (coordenação)", autoria] if coord else [autoria]
     rodape = " · ".join(x for x in (f"Dados {pub['atribuicao']}", autoria, coord and f"Coordenação: {coord}",
                                     pub.get("registro", "")) if x)
     trocas = {
         "{{titulo}}": f"Atlas Colaborativo de {mun['nome']}",
         "{{autores}}": json.dumps(autores, ensure_ascii=False),          # lista YAML (forma JSON)
-        "{{instituicao}}": pub.get("instituicao", "Universidade Federal de Viçosa — Campus Rio Paranaíba"),
+        "{{instituicao}}": pub.get("instituicao", PROGRAMA["instituicao"]),
         "{{site_url}}": f"https://{pub['dominio']}/" if pub.get("dominio") else pub.get("url", ""),
         "{{arquivo}}": f"atlas-{pub['slug']}",
         "{{rodape}}": rodape.replace('"', "'"),
         "{{capitulos}}": capitulos,
         "{{edicao}}": edicao.replace('"', "'"),
-        "{{descricao}}": (f"Mapas temáticos de {mun['nome']} ({mun.get('uf', '')}) feitos a partir do OpenStreetMap, "
+        "{{descricao}}": (f"Mapas temáticos de {nome_completo(config)} feitos a partir do OpenStreetMap, "
                           "com a completude do mapa em relação às bases oficiais e as lacunas a mapear."),
     }
     texto = (MOTOR / "livro" / "_quarto.modelo.yml").read_text(encoding="utf-8")
@@ -513,9 +527,10 @@ def main() -> int:
             (gerado / "downloads" / f"{t.id}-comparacao.geojson").write_text(geojson_comparacao(comp), encoding="utf-8")
             (gerado / "downloads" / f"{t.id}-comparacao.csv").write_text(csv_comparacao(comp), encoding="utf-8")
             comparacoes.append(t)
-        (gerado / f"{t.id}.md").write_text(trecho_tema(t, res, figuras, retrato, config), encoding="utf-8")
+        partes = trechos_tema(t, res, figuras, retrato, config, local)
+        (gerado / f"{t.id}.md").write_text(juntar(partes), encoding="utf-8")
         (gerado / t.id).mkdir(exist_ok=True)
-        for parte, texto in trechos_tema(t, res, figuras, retrato, config).items():
+        for parte, texto in {**partes, "abertura": conteudo.abertura(t, res, config)}.items():
             (gerado / t.id / f"{parte}.md").write_text(texto, encoding="utf-8")
         origem = local / "dados" / "osm" / f"{t.id}.geojson"
         if origem.exists():
@@ -556,6 +571,9 @@ def main() -> int:
         (gerado / "badges" / f"{nome}.json").write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
     escrever_quarto(livro, config, ativos,
                     f"Versão {versao_local(local)} · motor {versao_motor()} · dados do OpenStreetMap de {base_osm}")
+    textos = "".join(p.read_text(encoding="utf-8") for p in [*livro.rglob("*.md"), *livro.rglob("*.qmd"), livro / "_quarto.yml"])
+    with (livro / "identidade.tex").open("a", encoding="utf-8", newline="\n") as f:
+        f.write(tex_cjk(textos))
     print(f"Livro montado em {livro.relative_to(local)}.")
 
     if args.renderizar:

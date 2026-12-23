@@ -12,6 +12,7 @@ Exige o PyYAML (requirements.txt), como o resto da construção.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 CORES = {  # chave do _brand.yml: (nome no LaTeX, padrão do programa)
@@ -67,6 +68,31 @@ def logos(marca: dict) -> list[str]:
         if logo.get(chave):
             return [caminho(logo[chave])]
     return []
+
+
+# Fontes para japonês, chinês e coreano no PDF: vale a primeira instalada.
+FONTES_CJK = ("Noto Sans CJK JP", "Noto Sans CJK SC", "Yu Gothic", "Microsoft YaHei", "Malgun Gothic", "Hiragino Sans")
+FAIXAS_CJK = (("3000", "30FF"), ("3400", "9FFF"), ("AC00", "D7AF"), ("FF00", "FFEF"))
+RE_CJK = re.compile("[" + "".join(f"{chr(int(a, 16))}-{chr(int(b, 16))}" for a, b in FAIXAS_CJK) + "]")
+
+
+def tex_cjk(texto: str) -> str:
+    """Linhas do LaTeX para as letras japonesas, chinesas e coreanas; vazio se o texto não as tem. As
+    fontes do atlas não trazem essas letras, e sem isto o PDF sairia com quadrados no lugar dos nomes.
+    Usa as classes de caracteres do XeTeX (4095 é o limite da palavra), sem depender do xeCJK."""
+    if not RE_CJK.search(texto):
+        return ""
+    escolha = ""
+    for f in FONTES_CJK:
+        escolha += f"\\IfFontExistsTF{{{f}}}{{\\newfontfamily\\atlascjk{{{f}}}}}{{"
+    escolha += "\\let\\atlascjk\\relax" + "}" * len(FONTES_CJK)
+    laco = "".join(f"\\count255=\"{a}\\relax\\loop\\XeTeXcharclass\\count255=\\atlasclassecjk"
+                   f"\\ifnum\\count255<\"{b}\\relax\\advance\\count255 by 1\\repeat\n" for a, b in FAIXAS_CJK)
+    entra, sai = "{\\begingroup\\atlascjk}", "{\\endgroup}"
+    trocas = "".join(f"\\XeTeXinterchartoks {c} \\atlasclassecjk={entra}\n\\XeTeXinterchartoks \\atlasclassecjk {c}={sai}\n"
+                     for c in (0, 4095))
+    return (f"{escolha}\n\\newXeTeXintercharclass\\atlasclassecjk\n{laco}{trocas}"
+            "\\XeTeXinterchartokenstate=1\n\\XeTeXlinebreaklocale \"ja\"\n")
 
 
 def tex(marca: dict) -> str:

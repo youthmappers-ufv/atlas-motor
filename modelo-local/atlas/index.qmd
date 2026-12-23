@@ -5,7 +5,7 @@ O **Atlas Colaborativo de @@NOME@@** reúne mapas temáticos do município feito
 
 {{< include _gerado/edicao.md >}}
 
-O atlas é produzido pelo Programa Youthmappers UFV, da Universidade Federal de Viçosa, *Campus* Rio Paranaíba, em parceria com o município, e é atualizado a cada mês.
+O atlas é produzido por @@AUTORIA@@ (@@INSTITUICAO_TEXTO@@), em parceria com o município, e é atualizado a cada mês.
 
 ## Pranchas desta edição
 
@@ -13,7 +13,7 @@ O atlas é produzido pelo Programa Youthmappers UFV, da Universidade Federal de 
 
 ## Como usar e citar
 
-Os mapas e os dados podem ser usados livremente, com a atribuição: *Dados © colaboradores do OpenStreetMap (ODbL); Atlas Colaborativo de @@NOME@@, Programa Youthmappers UFV*. Encontrou um erro no mapa? Corrija no OpenStreetMap ou fale com o programa.
+Os mapas e os dados podem ser usados livremente, com a atribuição: *Dados © colaboradores do OpenStreetMap (ODbL); Atlas Colaborativo de @@NOME@@, @@AUTORIA@@*. Encontrou um erro no mapa? Corrija no OpenStreetMap ou fale com a equipe.
 
 Para citar o atlas (ABNT):
 

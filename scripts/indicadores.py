@@ -213,7 +213,7 @@ def comparar_por_modo(local: Path, fonte: dict, linhas: list[dict], feicoes: lis
     oficiais = []
     for linha in linhas:
         try:
-            km = float(linha.get("faces_km") or 0)
+            km = float(linha.get(col.get("km", "faces_km")) or 0)
         except ValueError:
             km = 0.0
         oficiais.append({"nome": linha[col["nome"]], "km": km})
