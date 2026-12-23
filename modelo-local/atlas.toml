@@ -1,11 +1,10 @@
-# Configuração do Atlas Colaborativo de @@NOME@@ (@@UF@@).
+# Configuração do Atlas Colaborativo de @@NOME_COMPLETO@@.
 # Criado em @@DATA@@ por atlas-motor/scripts/novo_local.py. Mudanças aqui passam por pull request.
 
 [municipio]
 nome = "@@NOME@@"
-uf = "@@UF@@"
-ibge = "@@IBGE@@"
-osm_relacao = @@RELACAO@@          # limite municipal no OpenStreetMap (admin_level=8)
+@@LUGAR@@
+osm_relacao = @@RELACAO@@          # limite do município no OpenStreetMap
 wikidata = "@@WIKIDATA@@"
 # Caixas envolventes: [sul, oeste, norte, leste], em graus (WGS 84)
 bbox = @@BBOX@@
@@ -19,8 +18,8 @@ versao = "@@MOTOR@@"
 
 [hashtags]
 # Toda edição no OSM feita para o atlas leva as duas, sempre juntas.
-programa = "#youthmappersufv"
-projeto = "#ymufv-atlas"
+programa = "@@HASHTAG_PROGRAMA@@"
+projeto = "@@HASHTAG_PROJETO@@"
 
 [overpass]
 servidores = [
@@ -44,9 +43,9 @@ url = "@@URL@@"   # endereço do site
 dominio = ""                                          # opcional: domínio próprio (ex.: "atlas.prefeitura.mg.gov.br")
 slug = "@@SLUG@@"                                     # nome do PDF: atlas-<slug>.pdf
 atribuicao = "© colaboradores do OpenStreetMap (ODbL)"
-autoria = "Programa Youthmappers UFV"
-coordenacao = "Rodrigo Smarzaro"                      # opcional: quem coordena; entra na autoria como (coordenação)
-coordenacao_orcid = "0000-0002-4783-8383"             # opcional: ORCID de quem coordena (CITATION.cff e Zenodo)
+autoria = "@@AUTORIA@@"
+@@COORDENACAO@@                      # opcional: quem coordena; entra na autoria como (coordenação)
+@@ORCID@@             # opcional: ORCID de quem coordena (CITATION.cff e Zenodo)
 doi = ""                                              # opcional: DOI conceito do Zenodo (todas as edições), ex.: "10.5281/zenodo.123"
-instituicao = "Universidade Federal de Viçosa — Campus Rio Paranaíba"
+instituicao = "@@INSTITUICAO@@"
 registro = ""                                         # ex.: "RAEX PRJ-211/2026"

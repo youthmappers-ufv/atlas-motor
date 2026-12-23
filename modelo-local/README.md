@@ -1,11 +1,11 @@
-# Atlas Colaborativo de @@NOME@@ (@@UF@@)
+# Atlas Colaborativo de @@NOME_COMPLETO@@
 
 @@BADGES@@
 
-Repositório do atlas de **@@NOME@@** (IBGE @@IBGE@@), do Programa Youthmappers UFV. Guarda só o que é deste município: configuração, dados e textos. O código e a estrutura comuns ficam no [atlas-motor](https://github.com/youthmappers-ufv/atlas-motor), na versão declarada em `atlas.toml` (`motor.versao`).
+Repositório do atlas de **@@NOME@@** (@@CODIGO@@). Autoria: @@AUTORIA@@. Guarda só o que é deste município: configuração, dados e textos. O código e a estrutura comuns ficam no [atlas-motor](https://github.com/youthmappers-ufv/atlas-motor), na versão declarada em `atlas.toml` (`motor.versao`).
 
 - **Site e PDF:** @@SITE@@
-- **Hashtags nas edições do OSM:** `#youthmappersufv #ymufv-atlas` (sempre juntas)
+- **Hashtags nas edições do OSM:** `@@HASHTAG_PROGRAMA@@ @@HASHTAG_PROJETO@@` (sempre juntas)
 
 > **Tudo aqui é público**, inclusive o histórico, as branches, as issues e os pull requests, a partir do momento em que são enviados. Só entram dados públicos: nada de nomes de moradores ou informantes, telefones, e-mails, CPF ou fotos de fichas. Veja a seção "Dados públicos" do [CONTRIBUTING.md](CONTRIBUTING.md).
 

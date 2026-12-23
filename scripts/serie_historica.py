@@ -50,13 +50,6 @@ def extrair(local: Path, commit: str, destino: Path) -> None:
     zipfile.ZipFile(io.BytesIO(dados)).extractall(destino)
 
 
-def contar_com_nome(local: Path, tema_id: str) -> int:
-    arq = local / "dados" / "osm" / f"{tema_id}.geojson"
-    if not arq.exists():
-        return 0
-    return sum(1 for f in json.loads(arq.read_text(encoding="utf-8"))["features"] if f["properties"]["tags"].get("name"))
-
-
 def serie(local: Path) -> list[dict]:
     linhas = []
     for commit, data in commits_do_retrato(local):
@@ -73,7 +66,7 @@ def serie(local: Path) -> list[dict]:
                 linhas.append({
                     "commit": commit[:10], "data_commit": data,
                     "base_osm": retrato.get("temas", {}).get(t.id, {}).get("base_osm") or retrato.get("base_osm", ""),
-                    "tema": t.id, "total": res["total"], "com_nome": contar_com_nome(estado, t.id),
+                    "tema": t.id, "total": res["total"], "com_nome": res["com_nome"],
                     "C_t": comp.get("C_t", ""), "Q_t": comp.get("Q_t", ""), "oficiais": comp.get("oficiais", ""),
                     "correspondidos": comp.get("correspondidos", ""), "km_vias": res.get("km_vias", ""),
                     "km_pavimento": res.get("km_pavimento", ""), "motor": versao_motor()})

@@ -30,7 +30,7 @@ from datetime import date
 from pathlib import Path
 
 from comum import (CATALOGO, INDICADORES, MAPAS, MOTOR, SITUACOES, TEMAS_DE_FUNDO, Tema, argumento_local, caminho_consulta, coordenadas, ler_csv,
-                   ler_esquemas, ler_temas, ler_toml, ponto_representativo, sobrenome_e_prenome, usar_versao_declarada)
+                   ler_esquemas, ler_temas, ler_toml, pais, ponto_representativo, sobrenome_e_prenome, usar_versao_declarada)
 
 RECORTES = {"municipio", "sede", "ambos"}
 COLUNAS_PROIBIDAS = {"cpf", "rg", "email", "e-mail", "telefone_pessoal", "celular", "matricula", "endereco_residencial"}
@@ -41,6 +41,8 @@ RE_CPF = re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b")
 # de "tel", "fone", "cel", "whats"... O repositório do município é público.
 RE_TELEFONE = re.compile(r"(?<![\w/.-])(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]\d{4}(?![\w-])")
 RE_TELEFONE_PALAVRA = re.compile(r"(?i)\b(tel|telefone|fone|cel|celular|whats(?:app)?|zap)\b\W{0,3}\d")
+# Consultório ou clínica com "Dr."/"Dra.": no CNES, o nome do profissional não entra.
+RE_CONSULTORIO = re.compile(r"(?i)\b(cons|consult[óo]rio|cl[íi]nica)\b.*\bdra?\b")
 RE_URL = re.compile(r"^https?://\S+$")
 RE_VERSAO = re.compile(r"^v\d+\.\d+\.\d+$")
 RE_SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -100,7 +102,14 @@ def erros_visuais(tema: dict) -> list[str]:
     for i in tema.get("indicadores", []):
         if i not in INDICADORES:
             erros.append(f"indicador '{i}' (use {list(INDICADORES)})")
-    for n, c in enumerate(tema.get("classe", []), 1):
+    for regra in tema.get("excluir", []):
+        if not isinstance(regra, str) or not regra.strip():
+            erros.append("'excluir' deve ser uma lista de regras (ex.: [\"highway\"])")
+    for n, v in enumerate(tema.get("vista", []), 1):
+        if not re.fullmatch(r"[a-z0-9-]+", str(v.get("id", ""))) or not str(v.get("titulo", "")).strip() or not v.get("classe"):
+            erros.append(f"vista {n}: pede 'id' (minúsculas e hífen), 'titulo' e ao menos uma classe")
+    todas = [*tema.get("classe", []), *(c for v in tema.get("vista", []) for c in v.get("classe", []))]
+    for n, c in enumerate(todas, 1):
         if not isinstance(c, dict) or not str(c.get("rotulo", "")).strip():
             erros.append(f"classe {n}: falta 'rotulo'")
             continue
@@ -112,6 +121,14 @@ def erros_visuais(tema: dict) -> list[str]:
     return erros
 
 
+def _data_iso(valor) -> bool:
+    try:
+        date.fromisoformat(str(valor))
+        return True
+    except ValueError:
+        return False
+
+
 def verificar_config(local: Path, r: Relatorio) -> tuple[dict, list[Tema]]:
     try:
         config = ler_toml(local / "atlas.toml")
@@ -119,10 +136,13 @@ def verificar_config(local: Path, r: Relatorio) -> tuple[dict, list[Tema]]:
         r.erro(f"[config] atlas.toml ilegível ou ausente: {e}")
         return {}, []
     mun = config.get("municipio", {})
-    for chave in ("nome", "uf", "ibge", "osm_relacao", "bbox", "sede_bbox"):
+    brasil = pais(config) == "BR"
+    for chave in ("nome", *(("uf", "ibge") if brasil else ()), "osm_relacao", "bbox", "sede_bbox"):
         if chave not in mun:
             r.erro(f"[config] atlas.toml: falta municipio.{chave}")
-    if "ibge" in mun and not re.fullmatch(r"\d{7}", str(mun["ibge"])):
+    if not re.fullmatch(r"[A-Z]{2}", pais(config)):
+        r.erro("[config] atlas.toml: municipio.pais deve ser o código de duas letras do país (ISO 3166-1, ex.: \"PT\")")
+    if brasil and "ibge" in mun and not re.fullmatch(r"\d{7}", str(mun["ibge"])):
         r.erro("[config] atlas.toml: municipio.ibge deve ter 7 dígitos")
     for chave in ("bbox", "sede_bbox"):
         caixa = mun.get(chave, [])
@@ -168,6 +188,8 @@ def verificar_config(local: Path, r: Relatorio) -> tuple[dict, list[Tema]]:
     for tid, e in escolhas.items():
         if e.get("situacao", "planejado") not in SITUACOES:
             r.erro(f"[temas] {tid}: situação '{e.get('situacao')}' (use {list(SITUACOES)})")
+        if "revisado" in e and not _data_iso(e["revisado"]):
+            r.erro(f"[temas] {tid}: revisado deve ser a data da conferência do texto (AAAA-MM-DD)")
         if "recorte" in e and e["recorte"] not in RECORTES:
             r.erro(f"[temas] {tid}: recorte '{e['recorte']}' (use {sorted(RECORTES)})")
         if tid not in catalogo:
@@ -291,6 +313,19 @@ def verificar_oficiais(local: Path, config: dict, r: Relatorio) -> None:
         arq = pasta / str(fonte.get("arquivo", ""))
         if not arq.is_file():
             r.erro(f"[oficiais] {pasta.name}: arquivo declarado não existe: {fonte.get('arquivo')}")
+            continue
+        if fonte.get("papel") in ("contexto", "perfil"):    # tabela para mostrar, não para comparar
+            cab, linhas = ler_csv(arq)
+            if fonte["papel"] == "contexto":
+                pedidas = [c.get("coluna") for c in fonte.get("tabela", [])]
+                if not str(fonte.get("titulo", "")).strip() or not str(fonte.get("tema", "")).strip() or not pedidas:
+                    r.erro(f"[oficiais] {pasta.name}/fonte.toml: quadro de contexto pede 'tema', 'titulo' e 'tabela'")
+            else:
+                pedidas = ["chave", "indicador", "valor", "unidade", "ano"]
+            for c in pedidas:
+                if c not in cab:
+                    r.erro(f"[oficiais] {pasta.name}: a coluna '{c}' não está em {arq.name}")
+            verificar_dados_pessoais(f"oficiais/{pasta.name}/{arq.name}", cab, linhas, r)
             continue
         modo = fonte.get("comparacao", "itens")
         if modo not in MODOS_COMPARACAO:
@@ -428,6 +463,9 @@ def verificar_dados_pessoais(rot: str, cab: list[str], linhas: list[dict], r: Re
             if RE_TELEFONE.search(valor) or RE_TELEFONE_PALAVRA.search(valor):
                 r.erro(f"[lgpd] {rot}:{n}: '{col}' parece conter um telefone (contato não entra no repositório; "
                        "telefone público de estabelecimento vai para o OSM)")
+            if RE_CONSULTORIO.search(valor):
+                r.aviso(f"[lgpd] {rot}:{n}: '{col}' parece ter nome de profissional de saúde (consultório de pessoa "
+                        "física entra só com a descrição genérica)")
 
 
 # ---------------------------------------------------------------- Pranchas

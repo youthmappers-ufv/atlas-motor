@@ -22,13 +22,13 @@ Este repositório é **público**: cada commit, branch, issue e pull request fic
 
 ## 1. Edições no OpenStreetMap
 
-- Sempre manuais, com a sua conta, comentário descritivo e as hashtags `#youthmappersufv #ymufv-atlas`, sempre juntas.
+- Sempre manuais, com a sua conta, comentário descritivo e as hashtags `@@HASHTAG_PROGRAMA@@ @@HASHTAG_PROJETO@@`, sempre juntas.
 - Nada de edição automática ou em lote. Bases oficiais servem só para conferência.
 - O que foi conferido em campo vai para `dados/curados/levantamentos-campo.csv` (seção 3).
 
 ## 2. Bases oficiais (`dados/oficiais/`)
 
-1. Baixe da fonte oficial, filtre para o município (IBGE @@IBGE@@) e salve em CSV UTF-8.
+1. Baixe da fonte oficial, filtre para o município (@@CODIGO@@) e salve em CSV UTF-8.
 2. Crie a pasta `dados/oficiais/<base>/` com o CSV e o `fonte.toml` (modelo em [dados/oficiais/LEIAME.md](dados/oficiais/LEIAME.md)).
 3. PR `[DADOS] …`. O validador confere fonte, licença, data, colunas e coordenadas.
 
@@ -51,7 +51,7 @@ Coordenadas em graus decimais (WGS 84), com ponto: `-19.1965`.
 
 ## 5. Identidade visual (`identidade/`)
 
-Sem `identidade/_brand.yml`, o atlas usa a identidade do Programa Youthmappers UFV. Para usar a da prefeitura parceira (cores, fontes, logos no site e no PDF), siga o [guia de identidade visual](https://github.com/youthmappers-ufv/atlas-motor/blob/main/docs/identidade-visual.md) (resumo em [identidade/LEIAME.md](identidade/LEIAME.md)). O uso da marca da prefeitura depende de autorização dela, registrada no termo de parceria. O validador confere as cores, os logos citados e o formato real das imagens.
+Sem `identidade/_brand.yml`, o atlas usa a identidade padrão do motor (Programa Youthmappers UFV). Para usar a da prefeitura parceira (cores, fontes, logos no site e no PDF), siga o [guia de identidade visual](https://github.com/youthmappers-ufv/atlas-motor/blob/main/docs/identidade-visual.md) (resumo em [identidade/LEIAME.md](identidade/LEIAME.md)). O uso da marca da prefeitura depende de autorização dela, registrada no termo de parceria. O validador confere as cores, os logos citados e o formato real das imagens.
 
 ## 6. Atualizar o motor
 

@@ -72,6 +72,15 @@ Depois, escreva o texto em `atlas/pranchas/04-saude.qmd`. Tudo sobre pranchas, i
 
 ### Carregar uma base oficial
 
+**As de download automático** (quase todas):
+
+```bash
+python ../atlas-motor/scripts/baixar_bases.py
+python ../atlas-motor/scripts/validar.py
+```
+
+Sem `--base`, baixa todas as que valem no país do município; a lista está em `baixar_bases.py --help`. Confira o resultado antes do commit.
+
 **INEP (escolas):** no [Catálogo de Escolas](https://www.gov.br/inep/pt-br/acesso-a-informacao/dados-abertos/inep-data/catalogo-de-escolas), filtre o município e exporte a tabela "lista das escolas - Detalhado" em CSV. Depois, sem editar o arquivo:
 
 ```bash
@@ -88,6 +97,13 @@ O script fica com as escolas do município em funcionamento (`--todas` mantém a
 3. Se o nome da pasta for o que o catálogo espera (`inep`, `cnes`), a completude aparece sozinha; senão, aponte `referencia` no `temas.toml`.
 
 As bases servem só para conferência: nada é copiado delas para o OSM.
+
+### Conferir o texto-modelo de uma prancha
+
+Uma prancha nova nasce com o include de `_gerado/<tema>/abertura.md`: um parágrafo montado pelo motor, com a nota de que ainda não foi conferido. Leia, compare com o mapa e escolha:
+
+- **escrever o seu texto:** apague o include e escreva no lugar (o melhor caminho: só quem conhece o município explica o que o mapa mostra);
+- **aceitar o modelo:** registre a data da conferência no `temas.toml`, `[tema.<id>]`, `revisado = "2027-01-15"`.
 
 ### Corrigir as lacunas
 

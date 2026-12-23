@@ -1,0 +1,11 @@
+# Quem faz o atlas: padrão usado por novo_local.py ao criar um município e, no livro, quando o
+# atlas.toml não diz outra coisa. Outro grupo cria o seu arquivo com as mesmas chaves e passa
+# --programa <arquivo.toml>; nada precisa mudar no motor.
+autoria = "Programa Youthmappers UFV"
+instituicao = "Universidade Federal de Viçosa — Campus Rio Paranaíba"     # "Instituição — Unidade"
+coordenacao = "Rodrigo Smarzaro"                 # opcional ("" = sem coordenação na autoria)
+coordenacao_orcid = "0000-0002-4783-8383"        # opcional
+organizacao = "youthmappers-ufv"                 # dona dos repositórios no GitHub
+hashtag_programa = "#youthmappersufv"            # vão em toda edição do OSM feita para o atlas
+hashtag_projeto = "#ymufv-atlas"
+# identidade = "pasta/"                          # opcional: _brand.yml e logos, relativa a este arquivo

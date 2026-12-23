@@ -23,7 +23,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from comparacao import montar, montar_contagem, montar_nomes, no_escopo
-from comum import (IndiceDeBordas, Tema, area_dentro_m2, area_m2, argumento_local, dentro, distancia_geometria_m, distancia_m, ler_config, ler_csv, ler_limite,
+from comum import (IndiceDeBordas, Tema, area_dentro_m2, area_m2, argumento_local, casa_regras, dentro, distancia_geometria_m, distancia_m, ler_config, ler_csv, ler_limite,
                    ler_temas, ler_toml, linhas_de, normalizar_nome, numero, porcentagem)
 
 
@@ -32,6 +32,12 @@ def ler_feicoes(local: Path, tema_id: str) -> list[dict]:
     if not arq.exists():
         return []
     return json.loads(arq.read_text(encoding="utf-8"))["features"]
+
+
+def feicoes_do_tema(local: Path, tema: Tema) -> list[dict]:
+    """Os objetos da prancha: os do retrato, menos os que o tema exclui por já estarem em outra
+    (retratos antigos ainda os trazem)."""
+    return [f for f in ler_feicoes(local, tema.id) if not casa_regras(f["properties"]["tags"], tema.excluir)]
 
 
 # Palavras que dizem o tipo do lugar ou ligam o nome, não qual lugar é ("Colégio Dimensão" e
@@ -213,7 +219,7 @@ def comparar_por_modo(local: Path, fonte: dict, linhas: list[dict], feicoes: lis
     oficiais = []
     for linha in linhas:
         try:
-            km = float(linha.get("faces_km") or 0)
+            km = float(linha.get(col.get("km", "faces_km")) or 0)
         except ValueError:
             km = 0.0
         oficiais.append({"nome": linha[col["nome"]], "km": km})
@@ -225,10 +231,10 @@ def comprimento_m(geometria: dict) -> float:
 
 
 def calcular(local: Path, tema: Tema, config: dict) -> dict:
-    feicoes = ler_feicoes(local, tema.id)
+    feicoes = feicoes_do_tema(local, tema)
     tags = [f["properties"]["tags"] for f in feicoes]
     total = len(feicoes)
-    res = {"tema": tema.id, "total": total, "linhas": []}
+    res = {"tema": tema.id, "total": total, "com_nome": sum(1 for t in tags if t.get("name")), "linhas": []}
 
     def pct(n, d):
         return round(100 * n / d, 1) if d else None

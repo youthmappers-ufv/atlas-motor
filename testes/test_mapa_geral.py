@@ -97,7 +97,7 @@ class IndiceDoMapaGeral(unittest.TestCase):
             uso = tema(mapa="areas", classes=CLASSES)
             sem_dados = Tema(id="saude", numero=4, titulo="Saúde", situacao="publicado", consulta="s.overpassql",
                              referencia="interno", recorte="ambos")
-            comp = {"modo": "itens", "fonte": {"orgao": "INEP", "nome": "Catálogo de Escolas"}}
+            comp = {"modo": "itens", "fonte": {"orgao": "INEP", "nome": "Catálogo de Escolas"}, "resumo": {"oficial": 15}}
             indice = construir.indice_geral([(educacao, {"comparacao": comp}), (uso, {}), (sem_dados, {})], downloads)
         self.assertEqual(indice["limite"], "_gerado/downloads/limite.geojson")
         self.assertEqual([t["id"] for t in indice["temas"]], ["educacao", "uso"], "tema sem arquivo fica fora")

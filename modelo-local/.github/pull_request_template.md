@@ -17,5 +17,5 @@
 - [ ] Rodei `python ../atlas-motor/scripts/validar.py` (0 erros).
 - [ ] Nenhum dado pessoal (nome de pessoa física, telefone, e-mail, CPF) entrou nos arquivos.
 - [ ] Dados oficiais com `fonte.toml` completo (órgão, URL, data de acesso, licença).
-- [ ] Edições feitas no OSM levaram `#youthmappersufv #ymufv-atlas` no comentário.
+- [ ] Edições feitas no OSM levaram `@@HASHTAG_PROGRAMA@@ @@HASHTAG_PROJETO@@` no comentário.
 - [ ] O workflow **Verificar** está verde. (Só mescle com tudo verde.)

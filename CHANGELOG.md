@@ -17,6 +17,51 @@ Cada versão é uma tag no `main`, criada só com o workflow *Testes do motor* v
 
 As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renumeradas para v0.1.0 e v0.2.0 antes de qualquer publicação.
 
+## v0.16.0 — 2026-12-23
+
+**Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py` (sem `--base`, baixa todas as bases do país) e confira o resultado antes do commit. Sem as bases novas, as pranchas de Meio ambiente, Hidrografia, Área rural, Cultura e Comércio avisam que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`. Releia também os textos das pranchas 6 e 8: água e estradas saíram delas (veja *Pranchas*).
+
+**Qualquer cidade do mundo**
+
+- `novo_local.py` cria o atlas pelo código IBGE (`--ibge`), pela relação do OSM (`--relacao`) ou pelo nome (`--nome --pais PT`). Com mais de um município de mesmo nome, lista os candidatos. País, região, sede e Wikidata vêm do OpenStreetMap.
+- `atlas.toml` aceita `pais`, `regiao`, `codigo_oficial` e `regiao_osm`. `uf` e `ibge` só são exigidos no Brasil.
+- `catalogo/programa.toml` reúne autoria, instituição, coordenação e hashtags de quem faz os atlas. Outro grupo usa `novo_local.py --programa <arquivo>`.
+- As bases têm país: fora do Brasil, os temas que dependem de base brasileira saem só com o OpenStreetMap. `baixar_bases.py` sem `--base` baixa as que valem no país.
+- O contorno da região para o encarte vem do OpenStreetMap fora do Brasil. Nomes em japonês, chinês e coreano saem certos nos mapas e no PDF, se houver uma fonte instalada com essas letras.
+- Os textos continuam só em português.
+
+**Bases novas, todas por download automático**
+
+- `bc250` (IBGE): cursos d'água com nome, comparados por nome na Hidrografia.
+- `cnuc` (MMA): unidades de conservação com área no município, comparadas por nome no Meio ambiente. Sem nenhuma, a prancha diz que a base foi consultada e não tem itens ali.
+- `cnefe`: além dos endereços, contagens de estabelecimentos agropecuários, religiosos e de outras finalidades por setor censitário, para Área rural, Cultura e Comércio.
+- `perfil`: população (IBGE no Brasil, Wikidata nos demais países) para o quadro do município na prancha 1.
+- `pam` (IBGE) e `worldcover` (ESA, mundial): área plantada por cultura e cobertura do solo por satélite, ao lado da área já desenhada no OpenStreetMap, em Uso do solo.
+- `aneel`: usinas em operação somadas por fonte, em Infraestrutura.
+- Fonte sem nada para o município é aviso, não falha.
+
+**Mapas**
+
+- Classes de cor em quase todos os temas, para áreas, linhas e pontos, no PDF e no site. A legenda só traz as classes que aparecem, e a prancha ganhou uma tabela de objetos por classe. Uma regra `"!name"` casa quando a etiqueta falta.
+- A legenda saiu de cima do mapa para uma faixa abaixo dele. Os nomes não se sobrepõem mais, os símbolos encolhem quando são muitos, a escala usa números redondos e municípios compridos cabem na página.
+- **Pavimento** (Sistema viário): mapa e tabela de vias pavimentadas, sem pavimento e sem informação. É uma *vista*, um mapa a mais com outras classes, que qualquer tema pode ter (`[[tema.vista]]`).
+- **Densidade** (Edificações): objetos por km², em quadrículas (`densidade = true`).
+- **Gráfico de área por classe** (Uso do solo): satélite e OpenStreetMap lado a lado; sem a base do satélite, só o OpenStreetMap.
+
+**Pranchas**
+
+- **Sem repetição.** As estradas saíram da Área rural (ficam no Sistema viário), e rios, nascentes e represas saíram do Meio ambiente (ficam na Hidrografia, e ao fundo do mapa como referência). As áreas úmidas ficam só no Meio ambiente. Logradouros mede a extensão com nome, e não mais o pavimento. A regra é `excluir`, no catálogo; vale também para retratos antigos, então a série de *O mapa em números* continua comparável. **Os totais dessas pranchas mudam.**
+- Partes novas: perfil do município, objetos por classe, "O que falta mapear", quadros de contexto, conferência em campo e calendário de eventos (as duas últimas, dos CSVs em `dados/curados/`). Sem dado, a parte não aparece.
+- Prancha nova nasce com um texto-modelo (`_gerado/<tema>/abertura.md`), marcado como não conferido até a equipe registrar `revisado = "AAAA-MM-DD"` no `temas.toml`.
+- Nas comparações por setor, setores sem itens nas duas fontes saíram da tabela, e a conta de setores abaixo da metade considera só os que têm itens na base.
+
+## v0.15.1 — 2026-12-23
+
+**Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py --base cnes` e confira os nomes antes do commit.
+
+- **CNES sem nome de profissional.** `baixar_bases.py --base cnes` gravava o nome fantasia como vinha, e consultório de pessoa física costuma levar o nome de quem atende. Agora fica só a descrição genérica ("CONSULTORIO ODONTOLOGICO"), e o script diz em quantos cortou. Na dúvida, um nome comercial de pessoa física também sai. Unidades públicas e entidades com nome de homenageado não mudam.
+- **`validar.py` avisa** quando um CSV tem consultório ou clínica com "Dr." ou "Dra." no nome.
+
 ## v0.15.0 — 2026-12-23
 
 **Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py --base suas --base cnes` (cerca de 73 MB no cache) e confira o resultado antes do commit. Sem a base, a prancha de Assistência social continua saindo só com o OpenStreetMap e avisa que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`.

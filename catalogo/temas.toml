@@ -7,12 +7,21 @@
 #   titulo      título da prancha
 #   consulta    arquivo em catalogo/consultas/ (Overpass QL; {{bbox}} = caixa do município)
 #   referencia  base oficial padrão (pasta em dados/oficiais/ do município) ou "interno"
+#   paises      países em que a base de referencia existe (ISO 3166-1); nos demais o tema fica "interno"
 #   recorte     municipio | sede | ambos (mapas gerados)
 #   cor         cor dos objetos do tema no mapa (#RRGGBB)
 #   mapa        pontos (objetos sobre as vias de fundo) | linhas (o próprio tema é uma rede: vias, estradas)
 #               | areas (o tema são áreas: água, uso do solo, edificações)
 #   indicadores além de total e nome: "servico" (endereço e horário), "vias" (km e pavimento),
 #               "linhas" (km e km com nome), "areas" (hectares e proporção do município)
+#   nome        true: o objeto deste tema costuma ter nome, e a falta dele conta como lacuna
+#   texto       abertura da prancha nova (texto-modelo), até a equipe escrever a sua
+#   excluir     regras do que a consulta ou um retrato antigo traz e já está em outra prancha
+#   fundo_agua  true: a hidrografia aparece ao fundo do mapa, como referência
+#   densidade   true: um mapa a mais, com os objetos por km²
+#   [[tema.vista]]   um mapa a mais, com outras classes: id, titulo e [[tema.vista.classe]]
+#   [[tema.classe]]  classes de cor do mapa: rotulo, cor e filtro ("chave=valor|valor", só "chave", ou
+#               "!chave" para a etiqueta ausente). Vale a primeira que casar; o que sobra é "Outros".
 # Como propor um tema novo: docs/novos-temas.md.
 
 [[tema]]
@@ -25,6 +34,7 @@ recorte = "municipio"
 cor = "#7A1C1C"
 mapa = "pontos"
 indicadores = []
+texto = "O limite do município no OpenStreetMap, a sede e os distritos, povoados e localidades registrados."
 
 [[tema]]
 id = "sistema-viario"
@@ -36,6 +46,56 @@ recorte = "ambos"
 cor = "#303030"
 mapa = "linhas"
 indicadores = ["vias"]
+texto = "Rodovias, estradas e ruas registradas no OpenStreetMap, cortadas no limite do município. Os indicadores mostram a extensão da rede e quanto dela já tem o tipo de pavimento informado."
+
+[[tema.classe]]
+rotulo = "Rodovia"
+cor = "#B71C1C"
+filtro = ["highway=(motorway|trunk|primary)(_link)?"]
+
+[[tema.classe]]
+rotulo = "Via de ligação"
+cor = "#E65100"
+filtro = ["highway=(secondary|tertiary)(_link)?"]
+
+[[tema.classe]]
+rotulo = "Rua"
+cor = "#424242"
+filtro = ["highway=residential|living_street|pedestrian"]
+
+[[tema.classe]]
+rotulo = "Estrada vicinal"
+cor = "#8D6E63"
+filtro = ["highway=unclassified(_link)?"]
+
+[[tema.classe]]
+rotulo = "Estrada de terra ou carreador"
+cor = "#C49A6C"
+filtro = ["highway=track"]
+
+[[tema.classe]]
+rotulo = "Acesso e serviço"
+cor = "#90A4AE"
+filtro = ["highway=service"]
+
+[[tema.vista]]
+id = "pavimento"
+titulo = "Pavimento"
+
+[[tema.vista.classe]]
+rotulo = "Pavimentada"
+cor = "#304068"
+filtro = ["surface=paved|asphalt|concrete.*|paving_stones.*|sett|cobblestone.*|unhewn_cobblestone|bricks?|metal|wood"]
+
+[[tema.vista.classe]]
+rotulo = "Sem pavimento"
+cor = "#E3872D"
+filtro = ["surface=unpaved|compacted|fine_gravel|gravel|pebblestone|dirt|earth|ground|grass.*|mud|sand|clay|rock"]
+
+[[tema.vista.classe]]
+rotulo = "Pavimento não informado"
+cor = "#BDBDBD"
+filtro = ["!surface"]
 
 [[tema]]
 id = "educacao"
@@ -43,10 +103,28 @@ numero = 3
 titulo = "Educação"
 consulta = "educacao.overpassql"
 referencia = "inep"
+paises = ["BR"]
 recorte = "ambos"
 cor = "#304068"
 mapa = "pontos"
 indicadores = ["servico"]
+nome = true
+texto = "Escolas, creches e instituições de ensino superior no mapa aberto."
+
+[[tema.classe]]
+rotulo = "Educação infantil"
+cor = "#E3872D"
+filtro = ["amenity=kindergarten|childcare"]
+
+[[tema.classe]]
+rotulo = "Escola"
+cor = "#304068"
+filtro = ["amenity=school"]
+
+[[tema.classe]]
+rotulo = "Ensino superior"
+cor = "#7B1FA2"
+filtro = ["amenity=college|university"]
 
 [[tema]]
 id = "saude"
@@ -54,10 +132,38 @@ numero = 4
 titulo = "Saúde"
 consulta = "saude.overpassql"
 referencia = "cnes"
+paises = ["BR"]
 recorte = "ambos"
 cor = "#7A1C1C"
 mapa = "pontos"
 indicadores = ["servico"]
+nome = true
+texto = "Hospitais, unidades de saúde, clínicas, laboratórios e farmácias no mapa aberto."
+
+[[tema.classe]]
+rotulo = "Hospital"
+cor = "#B71C1C"
+filtro = ["amenity=hospital", "healthcare=hospital"]
+
+[[tema.classe]]
+rotulo = "Farmácia"
+cor = "#2E7D32"
+filtro = ["amenity=pharmacy", "healthcare=pharmacy"]
+
+[[tema.classe]]
+rotulo = "Odontologia"
+cor = "#0277BD"
+filtro = ["amenity=dentist", "healthcare=dentist"]
+
+[[tema.classe]]
+rotulo = "Laboratório"
+cor = "#7B1FA2"
+filtro = ["healthcare=laboratory|sample_collection|blood_donation"]
+
+[[tema.classe]]
+rotulo = "Posto, clínica ou consultório"
+cor = "#E3872D"
+filtro = ["amenity=clinic|doctors", "healthcare"]
 
 [[tema]]
 id = "equipamentos"
@@ -69,17 +175,73 @@ recorte = "sede"
 cor = "#304068"
 mapa = "pontos"
 indicadores = ["servico"]
+nome = true
+texto = "Prédios e espaços de uso público: administração, segurança, correio, biblioteca, cemitério, praças e áreas de esporte."
+
+[[tema.classe]]
+rotulo = "Administração pública"
+cor = "#304068"
+filtro = ["amenity=townhall|courthouse", "office=government"]
+
+[[tema.classe]]
+rotulo = "Segurança"
+cor = "#B71C1C"
+filtro = ["amenity=police|fire_station"]
+
+[[tema.classe]]
+rotulo = "Cultura e convivência"
+cor = "#7B1FA2"
+filtro = ["amenity=library|community_centre|social_facility"]
+
+[[tema.classe]]
+rotulo = "Esporte e lazer"
+cor = "#2E7D32"
+filtro = ["leisure"]
+
+[[tema.classe]]
+rotulo = "Cemitério"
+cor = "#616161"
+filtro = ["amenity=grave_yard", "landuse=cemetery"]
+
+[[tema.classe]]
+rotulo = "Correio e mercado"
+cor = "#E3872D"
+filtro = ["amenity=post_office|marketplace"]
 
 [[tema]]
 id = "meio-ambiente"
 numero = 6
 titulo = "Meio ambiente"
 consulta = "meio-ambiente.overpassql"
-referencia = "interno"
+referencia = "cnuc"
+paises = ["BR"]
 recorte = "municipio"
 cor = "#2E7D32"
 mapa = "areas"
 indicadores = ["areas"]
+excluir = ["waterway", "natural=water|spring", "landuse=reservoir|basin"]   # prancha 10
+fundo_agua = true
+texto = "Matas, silvicultura, áreas úmidas e áreas protegidas. O que ainda não foi desenhado aparece como vazio no mapa. Rios, nascentes e represas estão na prancha de Hidrografia."
+
+[[tema.classe]]
+rotulo = "Área protegida"
+cor = "#E3872D"
+filtro = ["boundary=protected_area|national_park", "leisure=nature_reserve"]
+
+[[tema.classe]]
+rotulo = "Mata e vegetação nativa"
+cor = "#1B7837"
+filtro = ["natural=wood"]
+
+[[tema.classe]]
+rotulo = "Silvicultura"
+cor = "#8BC34A"
+filtro = ["landuse=forest"]
+
+[[tema.classe]]
+rotulo = "Área úmida"
+cor = "#00838F"
+filtro = ["natural=wetland"]
 
 [[tema]]
 id = "mobilidade"
@@ -91,39 +253,155 @@ recorte = "sede"
 cor = "#BC9C38"
 mapa = "pontos"
 indicadores = []
+texto = "Pontos de ônibus, estacionamentos, travessias, calçadas e rampas. É um tema que depende de levantamento a pé."
+
+[[tema.classe]]
+rotulo = "Ponto de ônibus e terminal"
+cor = "#304068"
+filtro = ["highway=bus_stop", "public_transport", "amenity=bus_station"]
+
+[[tema.classe]]
+rotulo = "Travessia"
+cor = "#E3872D"
+filtro = ["highway=crossing", "footway=crossing"]
+
+[[tema.classe]]
+rotulo = "Estacionamento"
+cor = "#616161"
+filtro = ["amenity=parking"]
+
+[[tema.classe]]
+rotulo = "Bicicletário"
+cor = "#2E7D32"
+filtro = ["amenity=bicycle_parking"]
+
+[[tema.classe]]
+rotulo = "Ponto de táxi"
+cor = "#BC9C38"
+filtro = ["amenity=taxi"]
+
+[[tema.classe]]
+rotulo = "Calçada"
+cor = "#7B1FA2"
+filtro = ["footway=sidewalk"]
+
+[[tema.classe]]
+rotulo = "Rampa ou guia"
+cor = "#B71C1C"
+filtro = ["kerb"]
 
 [[tema]]
 id = "area-rural"
 numero = 8
 titulo = "Área rural"
 consulta = "area-rural.overpassql"
-referencia = "interno"
+referencia = "cnefe-rural"
+paises = ["BR"]
 recorte = "municipio"
 cor = "#6D4C41"
-mapa = "linhas"
-indicadores = ["vias"]
+mapa = "pontos"
+indicadores = []
+nome = true
+excluir = ["highway"]                # estradas: prancha 2
+texto = "Comunidades, localidades, fazendas e sítios registrados no OpenStreetMap. Os nomes dos lugares dependem do conhecimento de quem mora na área. As estradas rurais estão na prancha do Sistema viário."
+
+[[tema.classe]]
+rotulo = "Fazenda ou sítio"
+cor = "#2E7D32"
+filtro = ["place=farm|isolated_dwelling", "landuse=farmyard"]
+
+[[tema.classe]]
+rotulo = "Comunidade ou localidade"
+cor = "#7A1C1C"
+filtro = ["place"]
 
 [[tema]]
 id = "cultura-turismo"
 numero = 9
 titulo = "Cultura, turismo e lazer"
 consulta = "cultura-turismo.overpassql"
-referencia = "interno"
+referencia = "cnefe-religioso"
+paises = ["BR"]
 recorte = "ambos"
 cor = "#7A1C1C"
 mapa = "pontos"
 indicadores = ["servico"]
+nome = true
+texto = "Templos, espaços culturais, áreas de lazer, atrativos naturais, hospedagem e lugares para comer."
+
+[[tema.classe]]
+rotulo = "Igreja ou templo"
+cor = "#7B1FA2"
+filtro = ["amenity=place_of_worship"]
+
+[[tema.classe]]
+rotulo = "Cultura e patrimônio"
+cor = "#7A1C1C"
+filtro = ["historic", "amenity=theatre|arts_centre|library|community_centre|events_venue|cinema", "tourism=museum|gallery|artwork|attraction"]
+
+[[tema.classe]]
+rotulo = "Atrativo natural"
+cor = "#00838F"
+filtro = ["natural", "waterway", "tourism=viewpoint"]
+
+[[tema.classe]]
+rotulo = "Hospedagem"
+cor = "#304068"
+filtro = ["tourism=hotel|guest_house|motel|hostel|camp_site|chalet|apartment"]
+
+[[tema.classe]]
+rotulo = "Onde comer"
+cor = "#E3872D"
+filtro = ["amenity=restaurant|cafe|bar|pub|fast_food|ice_cream"]
+
+[[tema.classe]]
+rotulo = "Esporte e lazer"
+cor = "#2E7D32"
+filtro = ["leisure"]
 
 [[tema]]
 id = "hidrografia"
 numero = 10
 titulo = "Hidrografia"
 consulta = "hidrografia.overpassql"
-referencia = "interno"
+referencia = "bc250"
+paises = ["BR"]
 recorte = "municipio"
 cor = "#3A7BD5"
 mapa = "areas"
 indicadores = ["areas", "linhas"]
+excluir = ["natural=wetland"]           # prancha 6
+texto = "Rios, córregos, nascentes, represas e lagos. O comprimento com nome mostra quanto da rede já está identificada."
+
+[[tema.classe]]
+rotulo = "Rio"
+cor = "#0D47A1"
+filtro = ["waterway=river"]
+
+[[tema.classe]]
+rotulo = "Córrego ou ribeirão"
+cor = "#3A7BD5"
+filtro = ["waterway=stream"]
+
+[[tema.classe]]
+rotulo = "Canal ou vala"
+cor = "#7B1FA2"
+filtro = ["waterway=canal|ditch|drain"]
+
+[[tema.classe]]
+rotulo = "Barragem"
+cor = "#5D4037"
+filtro = ["waterway=dam|weir"]
+
+[[tema.classe]]
+rotulo = "Nascente"
+cor = "#E3872D"
+filtro = ["natural=spring"]
+
+[[tema.classe]]
+rotulo = "Represa, lago ou açude"
+cor = "#64B5F6"
+filtro = ["natural=water", "landuse=reservoir|basin"]
 
 [[tema]]
 id = "uso-do-solo"
@@ -135,8 +413,9 @@ recorte = "municipio"
 cor = "#8D6E3A"
 mapa = "areas"
 indicadores = ["areas"]
+texto = "Lavouras, pastagens, matas, silvicultura e áreas urbanas e industriais. A proporção mapeada indica o quanto falta desenhar."
 
-# Classes de cor do mapa (vale a primeira que casar; o que sobra fica na cor do tema, como "Outros usos").
+# Classes de cor do mapa (vale a primeira que casar; o que sobra fica na cor do tema, como "Outros").
 [[tema.classe]]
 rotulo = "Lavoura"
 cor = "#E3B23C"
@@ -183,10 +462,13 @@ numero = 12
 titulo = "Edificações"
 consulta = "edificacoes.overpassql"
 referencia = "cnefe"
+paises = ["BR"]
 recorte = "ambos"
 cor = "#5D4037"
 mapa = "areas"
 indicadores = ["areas"]
+densidade = true
+texto = "Construções desenhadas no OpenStreetMap: a medida mais direta de quanto da cidade já está no mapa."
 
 [[tema]]
 id = "logradouros"
@@ -194,10 +476,27 @@ numero = 13
 titulo = "Logradouros e endereços"
 consulta = "logradouros.overpassql"
 referencia = "faces"
+paises = ["BR"]
 recorte = "sede"
 cor = "#303030"
 mapa = "linhas"
-indicadores = ["vias"]
+indicadores = ["linhas"]
+texto = "Ruas, avenidas e endereços com numeração. Rua sem nome no mapa não aparece em busca nem em rota."
+
+[[tema.classe]]
+rotulo = "Endereço com número"
+cor = "#E3872D"
+filtro = ["addr:housenumber"]
+
+[[tema.classe]]
+rotulo = "Via sem nome"
+cor = "#C62828"
+filtro = ["!name"]
+
+[[tema.classe]]
+rotulo = "Via com nome"
+cor = "#303030"
+filtro = ["highway"]
 
 [[tema]]
 id = "bairros-distritos"
@@ -209,17 +508,67 @@ recorte = "ambos"
 cor = "#7A1C1C"
 mapa = "pontos"
 indicadores = []
+nome = true
+texto = "Bairros, distritos e povoados. Os limites de bairro raramente estão em bases abertas e dependem de consulta à prefeitura e aos moradores."
+
+[[tema.classe]]
+rotulo = "Bairro"
+cor = "#304068"
+filtro = ["place=suburb|neighbourhood|quarter"]
+
+[[tema.classe]]
+rotulo = "Povoado ou vila"
+cor = "#2E7D32"
+filtro = ["place=village|hamlet"]
+
+[[tema.classe]]
+rotulo = "Distrito"
+cor = "#7A1C1C"
+filtro = ["boundary=administrative"]
 
 [[tema]]
 id = "comercio-servicos"
 numero = 15
 titulo = "Comércio e serviços"
 consulta = "comercio-servicos.overpassql"
-referencia = "interno"
+referencia = "cnefe-comercio"
+paises = ["BR"]
 recorte = "sede"
 cor = "#BC9C38"
 mapa = "pontos"
 indicadores = ["servico"]
+nome = true
+texto = "Lojas, bancos, postos de combustível, restaurantes, hospedagem e prestadores de serviço."
+
+[[tema.classe]]
+rotulo = "Loja"
+cor = "#BC9C38"
+filtro = ["shop"]
+
+[[tema.classe]]
+rotulo = "Onde comer"
+cor = "#E3872D"
+filtro = ["amenity=restaurant|cafe|fast_food|bar|pub|ice_cream"]
+
+[[tema.classe]]
+rotulo = "Banco"
+cor = "#2E7D32"
+filtro = ["amenity=bank|atm"]
+
+[[tema.classe]]
+rotulo = "Combustível e veículos"
+cor = "#B71C1C"
+filtro = ["amenity=fuel|car_wash|car_rental"]
+
+[[tema.classe]]
+rotulo = "Hospedagem"
+cor = "#304068"
+filtro = ["tourism"]
+
+[[tema.classe]]
+rotulo = "Escritório, oficina e outros serviços"
+cor = "#7B1FA2"
+filtro = ["office", "craft", "amenity=veterinary"]
 
 [[tema]]
 id = "assistencia-social"
@@ -227,10 +576,28 @@ numero = 16
 titulo = "Assistência social"
 consulta = "assistencia-social.overpassql"
 referencia = "suas"
+paises = ["BR"]
 recorte = "sede"
 cor = "#6A1B9A"
 mapa = "pontos"
 indicadores = ["servico"]
+nome = true
+texto = "Equipamentos da assistência social, centros comunitários e entidades."
+
+[[tema.classe]]
+rotulo = "Equipamento da assistência social"
+cor = "#6A1B9A"
+filtro = ["amenity=social_facility|nursing_home", "social_facility"]
+
+[[tema.classe]]
+rotulo = "Centro comunitário"
+cor = "#E3872D"
+filtro = ["amenity=social_centre|community_centre"]
+
+[[tema.classe]]
+rotulo = "Entidade ou associação"
+cor = "#00838F"
+filtro = ["office"]
 
 [[tema]]
 id = "infraestrutura"
@@ -242,6 +609,37 @@ recorte = "municipio"
 cor = "#455A64"
 mapa = "pontos"
 indicadores = []
+texto = "Energia, telecomunicação, água, esgoto e resíduos."
+
+[[tema.classe]]
+rotulo = "Linha de energia"
+cor = "#616161"
+filtro = ["power=line|minor_line"]
+
+[[tema.classe]]
+rotulo = "Geração de energia"
+cor = "#F9A825"
+filtro = ["power=generator|plant"]
+
+[[tema.classe]]
+rotulo = "Subestação ou transformador"
+cor = "#B71C1C"
+filtro = ["power=substation|transformer"]
+
+[[tema.classe]]
+rotulo = "Água e esgoto"
+cor = "#0277BD"
+filtro = ["man_made=water_tower|water_works|wastewater_plant|reservoir_covered|pumping_station"]
+
+[[tema.classe]]
+rotulo = "Telecomunicação e torres"
+cor = "#7B1FA2"
+filtro = ["man_made=communications_tower|mast|tower"]
+
+[[tema.classe]]
+rotulo = "Resíduos"
+cor = "#5D4037"
+filtro = ["amenity=recycling|waste_disposal|waste_transfer_station", "landuse=landfill"]
 
 [[tema]]
 id = "agroindustria"
@@ -253,3 +651,30 @@ recorte = "municipio"
 cor = "#2E7D32"
 mapa = "pontos"
 indicadores = []
+texto = "Silos, armazéns, galpões, cooperativas e áreas industriais ligadas à produção agrícola."
+
+[[tema.classe]]
+rotulo = "Silo ou tanque"
+cor = "#E3872D"
+filtro = ["man_made=silo|storage_tank", "building=silo"]
+
+[[tema.classe]]
+rotulo = "Galpão, armazém ou curral"
+cor = "#5D4037"
+filtro = ["building"]
+
+[[tema.classe]]
+rotulo = "Sede de fazenda"
+cor = "#2E7D32"
+filtro = ["landuse=farmyard"]
+
+[[tema.classe]]
+rotulo = "Área industrial"
+cor = "#7B1FA2"
+filtro = ["landuse=industrial", "industrial", "man_made=works"]
+
+[[tema.classe]]
+rotulo = "Loja agropecuária ou cooperativa"
+cor = "#304068"
+filtro = ["shop", "office"]
+

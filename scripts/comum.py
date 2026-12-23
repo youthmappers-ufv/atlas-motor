@@ -51,6 +51,13 @@ class Tema:
     cor: str = "#304068"           # cor dos objetos do tema no mapa
     mapa: str = "pontos"           # pontos (objetos em destaque sobre as vias) | linhas (rede: vias, estradas)
     indicadores: tuple = ()        # além de total e nome: "servico" (endereço, horário), "vias" (km, pavimento)
+    cobra_nome: bool = False       # o objeto do tema costuma ter nome: a falta dele é lacuna
+    texto: str = ""                # abertura da prancha (texto-modelo)
+    revisado: str = ""             # data em que a equipe conferiu o texto-modelo (AAAA-MM-DD)
+    excluir: tuple = ()            # regras do que fica de fora, por já estar em outra prancha
+    fundo_agua: bool = False       # desenha a hidrografia ao fundo do mapa, como referência
+    densidade: bool = False        # mapa a mais: objetos por km², em quadrículas
+    vistas: tuple = ()             # mapas a mais, com outras classes: (id, título, classes)
     classes: tuple = ()            # classes de cor do mapa: (rótulo, cor, regras); ver classe_do_objeto
 
     def classe(self, tags: dict) -> tuple[str, str] | None:
@@ -72,19 +79,34 @@ MAPAS = ("pontos", "linhas", "areas")
 INDICADORES = ("servico", "vias", "linhas", "areas")
 
 
+def _classes(lista) -> tuple:
+    return tuple((str(c.get("rotulo", "")), str(c.get("cor", "")), tuple(c.get("filtro", ()))) for c in lista)
+
+
 def _visual(base: dict, escolha: dict) -> dict:
     """cor, mapa, indicadores e classes de um tema: do catálogo, trocáveis pelo município."""
     return {"cor": escolha.get("cor", base.get("cor", "#304068")),
             "mapa": escolha.get("mapa", base.get("mapa", "pontos")),
+            "cobra_nome": bool(escolha.get("nome", base.get("nome", False))),
+            "texto": str(escolha.get("texto", base.get("texto", ""))),
+            "revisado": str(escolha.get("revisado", "")),
             "indicadores": tuple(escolha.get("indicadores", base.get("indicadores", ()))),
-            "classes": tuple((str(c.get("rotulo", "")), str(c.get("cor", "")), tuple(c.get("filtro", ())))
-                             for c in escolha.get("classe", base.get("classe", ())))}
+            "excluir": tuple(escolha.get("excluir", base.get("excluir", ()))),
+            "fundo_agua": bool(escolha.get("fundo_agua", base.get("fundo_agua", False))),
+            "densidade": bool(escolha.get("densidade", base.get("densidade", False))),
+            "vistas": tuple((str(v.get("id", "")), str(v.get("titulo", "")), _classes(v.get("classe", ())))
+                            for v in escolha.get("vista", base.get("vista", ()))),
+            "classes": _classes(escolha.get("classe", base.get("classe", ())))}
 
 
 def casa_regras(tags: dict, regras) -> bool:
     """Alguma regra casa com as etiquetas? Regra: "chave=valor", com alternativas separadas por |
-    ("landuse=farmland|orchard"); só a chave ("healthcare") aceita qualquer valor."""
+    ("landuse=farmland|orchard"); só a chave ("healthcare") aceita qualquer valor; "!name" casa quando a etiqueta falta."""
     for regra in regras:
+        if regra.startswith("!"):
+            if regra[1:] not in tags:
+                return True
+            continue
         chave, _, valores = regra.partition("=")
         if chave in tags and (not valores or re.fullmatch(valores, tags[chave])):
             return True
@@ -117,6 +139,27 @@ def argumento_local(ap: argparse.ArgumentParser) -> None:
 
 def ler_config(local: Path) -> dict:
     return ler_toml(local / "atlas.toml")
+
+
+PROGRAMA = ler_toml(CATALOGO / "programa.toml")   # quem faz o atlas, quando o atlas.toml não diz
+
+
+def pais(config: dict) -> str:
+    """País do município (ISO 3166-1, duas letras). Sem a chave, Brasil: é o caso dos atlas criados
+    antes da v0.16.0."""
+    return str(config.get("municipio", {}).get("pais") or "BR").upper()
+
+
+def regiao(config: dict) -> str:
+    """Estado, província ou região do município, como aparece nos textos: a sigla da UF, no Brasil."""
+    mun = config.get("municipio", {})
+    return str(mun.get("regiao") or mun.get("uf") or "")
+
+
+def nome_completo(config: dict) -> str:
+    """"Rio Paranaíba (MG)", "Óbidos (Centro)" ou só o nome, sem região."""
+    r = regiao(config)
+    return config["municipio"]["nome"] + (f" ({r})" if r else "")
 
 
 # ---------------------------------------------------------------- Versão declarada
@@ -199,6 +242,12 @@ def ler_temas(local: Path) -> list[Tema]:
     consulta (em consultas/ do município).
     """
     catalogo = {t["id"]: t for t in ler_toml(CATALOGO / "temas.toml")["tema"]}
+    # A base oficial do catálogo só vale nos países dela (paises); nos demais o tema fica sem base,
+    # a não ser que o município aponte a sua em referencia.
+    try:
+        onde = pais(ler_config(local))
+    except (OSError, tomllib.TOMLDecodeError):
+        onde = "BR"
     escolhas = ler_toml(local / "temas.toml").get("tema", {}) if (local / "temas.toml").exists() else {}
     if isinstance(escolhas, list):               # formato anterior ao motor ([[tema]] com id), em commits antigos
         escolhas = {t["id"]: t for t in escolhas if "id" in t}
@@ -207,7 +256,7 @@ def ler_temas(local: Path) -> list[Tema]:
         e = escolhas.get(tid, {})
         temas.append(Tema(id=tid, numero=base["numero"], titulo=e.get("titulo", base["titulo"]),
                           situacao=e.get("situacao", "planejado"), consulta=base["consulta"],
-                          referencia=e.get("referencia", base["referencia"]),
+                          referencia=e.get("referencia", base["referencia"] if onde in base.get("paises", [onde]) else "interno"),
                           recorte=e.get("recorte", base["recorte"]), **_visual(base, e)))
     for tid, e in escolhas.items():
         if tid not in catalogo:

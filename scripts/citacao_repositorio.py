@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import quote
 
-from comum import argumento_local, sobrenome_e_prenome
+from comum import PROGRAMA, argumento_local, nome_completo, sobrenome_e_prenome
 
 DOI_MOTOR = "10.5281/zenodo.23573341"          # DOI conceito do atlas-motor (todas as versões)
 LICENCAS_CFF = ["ODbL-1.0", "CC-BY-4.0", "MIT"]
@@ -65,14 +65,13 @@ def linha_badges(config: dict, organizacao: str) -> str:
 
 
 def afiliacao(config: dict) -> str:
-    return config["publicacao"].get("instituicao", "Universidade Federal de Viçosa — Campus Rio Paranaíba").replace(" — ", ", ")
+    return config["publicacao"].get("instituicao", PROGRAMA["instituicao"]).replace(" — ", ", ")
 
 
 def resumo(config: dict) -> str:
-    mun = config["municipio"]
-    return (f"Mapas temáticos abertos de {mun['nome']} ({mun['uf']}), feitos a partir do OpenStreetMap, com a "
+    return (f"Mapas temáticos abertos de {nome_completo(config)}, feitos a partir do OpenStreetMap, com a "
             "completude medida em relação às bases oficiais e as lacunas apontadas para conferência em campo. "
-            f"{config['publicacao'].get('autoria', 'Programa Youthmappers UFV')}.")
+            f"{config['publicacao'].get('autoria', PROGRAMA['autoria'])}.")
 
 
 def cff(config: dict, organizacao: str) -> str:
@@ -174,7 +173,7 @@ def atualizar(local: Path, organizacao: str, ano: str | None = None) -> list[str
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     argumento_local(ap)
-    ap.add_argument("--organizacao", default="youthmappers-ufv", help="dona do repositório no GitHub")
+    ap.add_argument("--organizacao", default=PROGRAMA["organizacao"], help="dona do repositório no GitHub")
     args = ap.parse_args()
     alterados = atualizar(args.local.resolve(), args.organizacao)
     print("Atualizados: " + ", ".join(alterados) if alterados else "Nada a mudar: a citação já está em dia.")

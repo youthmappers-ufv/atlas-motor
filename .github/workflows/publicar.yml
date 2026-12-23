@@ -108,6 +108,11 @@ jobs:
           tinytex: true
       - name: Fontes do tema padrão (o PDF usa reservas se faltarem)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-adobe-sourcesans3 || echo "::warning::Source Sans 3 indisponível; o PDF usa a fonte de reserva"
+      - name: Fontes para japonês, chinês e coreano (só nesses países)
+        run: |
+          if grep -Eq '^pais *= *"(JP|CN|TW|HK|KR)"' local/atlas.toml; then
+            sudo apt-get install -y -qq fonts-noto-cjk || echo "::warning::Noto Sans CJK indisponível: os nomes locais podem sair em branco no PDF e nos mapas"
+          fi
 
       - name: Construir e renderizar (site e PDF)
         env:
