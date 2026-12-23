@@ -10,10 +10,15 @@ Bases (todas públicas, de órgãos federais; nada é copiado delas para o OpenS
            de endereços por setor censitário. Comparação por contagem (Edificações).
   faces    Base de Faces de Logradouros do Censo 2022 (IBGE): os logradouros com nome do
            município. Comparação por nomes (Logradouros e endereços).
+  suas     Censo SUAS (MDS): CRAS, CREAS, centros de convivência e unidades de acolhimento para
+           pessoas idosas. Comparação por itens (Assistência social). As unidades de acolhimento
+           de outros públicos (crianças e adolescentes, mulheres em situação de violência etc.)
+           nunca são gravadas: a localização delas não deve ser divulgada.
+  uf       Contorno do estado (IBGE), para o encarte de localização dos mapas.
 
 O que entra no repositório é só o recorte do município e só o que a comparação usa:
 do CNES saem código, nome fantasia, tipo e coordenada (nunca razão social, CNPJ ou CPF,
-telefone e e-mail); do CNEFE, só as contagens por setor (nenhum endereço).
+telefone e e-mail); do Censo SUAS, nome, tipo, endereço e coordenada; do CNEFE, só as contagens por setor (nenhum endereço).
 
 Os arquivos originais ficam num cache fora do repositório (~/.cache/atlas-motor/bases ou
 ATLAS_MOTOR_CACHE), para não serem baixados de novo; os do estado inteiro (setores, faces)
@@ -56,6 +61,11 @@ URL_SETORES = ("https://ftp.ibge.gov.br/Censos/Censo_Demografico_2022/Agregados_
                "malha_com_atributos/setores/gpkg/UF/{uf}/{uf}_setores_CD2022.gpkg")
 URL_FACES = ("https://geoftp.ibge.gov.br/recortes_para_fins_estatisticos/malha_de_setores_censitarios/censo_2022/"
              "base_de_faces_de_logradouros_versao_2022_censo_demografico/shp/{uf}_faces_de_logradouros_2022_shp.zip")
+URL_SUAS = "https://redesuas.mds.gov.br/censosuas/{ano}/"
+ANO_SUAS = 2025
+# Arquivos do Censo SUAS: (nome no site, tipo da unidade)
+ARQUIVOS_SUAS = (("1_CRAS.zip", "CRAS"), ("2_CREAS.zip", "CREAS"), ("4_UNIDADE_DE_ACOLHIMENTO.zip", "Unidade de acolhimento"),
+                 ("5_CENTRO_DE_CONVIVÊNCIA.zip", "Centro de convivência"))
 # Espécies de endereço do CNEFE (COD_ESPECIE)
 ESPECIES = {"1": "domicilios", "2": "domicilios", "3": "agropecuarios", "4": "ensino", "5": "saude",
             "6": "outras_finalidades", "7": "em_construcao", "8": "religiosos"}
@@ -419,7 +429,84 @@ def base_uf(local: Path, config: dict, de_novo: bool) -> str:
     return f"uf: contorno de {uf}"
 
 
-BASES = {"cnes": base_cnes, "setores": base_setores, "cnefe": base_cnefe, "faces": base_faces, "uf": base_uf}
+# ---------------------------------------------------------------- Censo SUAS
+def coordenada_suas(texto: str, minimo: float, maximo: float) -> float | None:
+    """Coordenada do Censo SUAS. Parte da base saiu do Excel sem a vírgula decimal
+    ("-1918973779909500", "-4,62480103969574E+16"): o valor é dividido por potências de 10 até cair
+    entre minimo e maximo (a caixa do município). None se nenhuma potência serve."""
+    try:
+        valor = float(texto.strip().replace(",", "."))
+    except ValueError:
+        return None
+    for _ in range(20):
+        if minimo <= valor <= maximo:
+            return r7(valor)
+        valor /= 10
+    return None
+
+
+def unidades_suas(arquivo: Path, ibge6: str, tipo: str, bbox: list[float]) -> list[list]:
+    """Unidades do município na planilha "Dados Gerais" de um arquivo do Censo SUAS. A planilha de
+    trabalhadores (RH) nunca é lida. Das unidades de acolhimento, só as para pessoas idosas."""
+    with zipfile.ZipFile(arquivo) as z:
+        nome = next((n for n in z.namelist() if n.lower().endswith("dados_gerais.csv")), None)
+        if not nome:
+            raise ValueError(f"{arquivo.name}: sem a planilha de dados gerais em CSV")
+        bruto = z.read(nome)
+    try:
+        texto = bruto.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = bruto.decode("cp1252", "replace")
+    leitor = csv.reader(io.StringIO(texto), delimiter=";")
+    coluna = {c.strip().lower(): i for i, c in enumerate(next(leitor))}
+    acolhimento = tipo == "Unidade de acolhimento"
+    precisa = {"ibge", "nu_identificador", "latitude", "longitude", "q0_1", "q0_2", "q0_3", "q0_4", "q0_6"}
+    faltam = (precisa | ({"q1_1"} if acolhimento else set())) - coluna.keys()
+    if faltam:
+        raise ValueError(f"{arquivo.name}: o formato mudou, faltam as colunas {sorted(faltam)}")
+    s, o, n, l = bbox
+    saida = []
+    for linha in leitor:
+        def campo(c):
+            return " ".join(linha[coluna[c]].split()) if coluna[c] < len(linha) else ""
+        if campo("ibge")[:6] != ibge6:
+            continue
+        if acolhimento and "idosa" not in campo("q1_1").lower():
+            continue                              # localização protegida: não entra no repositório
+        lat, lon = coordenada_suas(campo("latitude"), s, n), coordenada_suas(campo("longitude"), o, l)
+        if lat is None or lon is None:
+            lat = lon = ""
+        saida.append([campo("nu_identificador"), campo("q0_1"), "Acolhimento para pessoas idosas" if acolhimento else tipo,
+                      " ".join(x for x in (campo("q0_2"), campo("q0_3"), campo("q0_4")) if x), campo("q0_6"), lat, lon])
+    return saida
+
+
+def base_suas(local: Path, config: dict, de_novo: bool) -> str:
+    ibge6 = str(config["municipio"]["ibge"])[:6]
+    raiz, linhas = URL_SUAS.format(ano=ANO_SUAS), []
+    for nome, tipo in ARQUIVOS_SUAS:
+        arq = baixar(raiz + urllib.parse.quote(nome), CACHE / f"suas_{ANO_SUAS}_{nome}", de_novo)
+        linhas += unidades_suas(arq, ibge6, tipo, config["municipio"]["bbox"])
+    if not linhas:
+        raise ValueError(f"nenhuma unidade do município {ibge6} no Censo SUAS {ANO_SUAS}")
+    pasta = local / "dados" / "oficiais" / "suas"
+    gravar_csv(pasta / "unidades.csv", ["codigo_suas", "unidade", "tipo", "endereco", "bairro", "latitude", "longitude"], linhas)
+    gravar_fonte(pasta, {
+        "nome": f"Censo SUAS {ANO_SUAS}", "orgao": "MDS", "url": "https://redesuas.mds.gov.br/vigilancia/censo-suas",
+        "data_acesso": date.today(),
+        "licenca": ("Livre utilização: dados abertos do Poder Executivo federal (Decreto nº 8.777/2016, art. 4º); "
+                    "a página do Censo SUAS não declara uma licença específica"),
+        "arquivo": "unidades.csv",
+        "observacao": ("CRAS, CREAS, centros de convivência e unidades de acolhimento para pessoas idosas, extraídos por "
+                       "baixar_bases.py. As unidades de acolhimento de outros públicos ficam de fora, existam ou não no "
+                       "município: a localização delas não deve ser divulgada. Saem telefone, e-mail e dados de trabalhadores."),
+        "filtro_osm": ["amenity=social_facility|nursing_home", "social_facility"],
+    }, {"id": "codigo_suas", "nome": "unidade", "lat": "latitude", "lon": "longitude"})
+    return f"suas: {len(linhas)} unidades"
+
+
+BASES = {"cnes": base_cnes, "setores": base_setores, "cnefe": base_cnefe, "faces": base_faces, "suas": base_suas,
+         "uf": base_uf}
 
 
 def main() -> int:
