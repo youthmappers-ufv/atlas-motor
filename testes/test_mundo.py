@@ -18,10 +18,11 @@ MOTOR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(MOTOR / "scripts"))
 
 import baixar_bases  # noqa: E402
+import construir  # noqa: E402
 import conteudo  # noqa: E402
 import novo_local  # noqa: E402
 import worldcover  # noqa: E402
-from comparacao import chaves_do_nome, montar_nomes, quadro, tabela_faltas  # noqa: E402
+from comparacao import chaves_do_nome, montar_nomes, quadro, resumo_curto, tabela_faltas  # noqa: E402
 from comum import casa_regras, ler_config, ler_temas, ler_toml  # noqa: E402
 from identidade import tex_cjk  # noqa: E402
 from indicadores import calcular  # noqa: E402
@@ -297,6 +298,9 @@ class UnidadesDeConservacao(ComExemplo):
         comp = self.baixar(situacao="Inativo")
         self.assertIn("não tem itens neste município", quadro(comp))
         self.assertNotIn("|", quadro(comp))
+        self.assertEqual(resumo_curto(comp), "sem itens na base")
+        item, = construir.indice_geral([(self.tema("meio-ambiente"), {"comparacao": comp})], self.local / "dados" / "osm")["temas"]
+        self.assertNotIn("comparacao", item, "sem itens não há arquivo de comparação para o mapa geral")
 
 
 class Figuras(ComExemplo):

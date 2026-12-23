@@ -160,7 +160,7 @@ def indice_geral(resumo: list, downloads: Path) -> dict:
                 "prancha": f"pranchas/{t.prancha.removesuffix('.qmd')}.html",
                 "classes": [[r, c, list(f)] for r, c, f in t.classes]}
         comp = res.get("comparacao")
-        if comp:
+        if tem_itens(comp):
             modo = comp.get("modo", "itens")
             orgao = comp["fonte"]["orgao"] or "base oficial"
             item["comparacao"] = {"arquivo": f"_gerado/downloads/{t.id}-comparacao.geojson", "modo": modo,

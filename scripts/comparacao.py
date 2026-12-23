@@ -454,5 +454,7 @@ def resumo_curto(comp: dict | None) -> str:
     if not comp:
         return "—"
     r = comp["resumo"]
+    if not r["oficial"]:
+        return "sem itens na base"
     encontrados = r["osm"] if comp.get("modo") == "contagem" else r["ambas"]
     return f"{numero(encontrados, 0)} de {numero(r['oficial'], 0)} ({porcentagem(r['cobertura'])})"
