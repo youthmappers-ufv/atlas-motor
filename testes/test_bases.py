@@ -9,11 +9,14 @@ import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 MOTOR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(MOTOR / "scripts"))
 
+import baixar_bases  # noqa: E402
 from baixar_bases import geometria_gpkg, gravar_fonte, ler_dbf, linhas_shp  # noqa: E402
 from comparacao import (classe_razao, csv_modo, geojson_modo, montar_contagem, montar_nomes, nome_de_rua, quadro,  # noqa: E402
                         resumo_curto, tabela_faltas, tabela_sobras)
@@ -170,6 +173,69 @@ class ValidadorDosModos(unittest.TestCase):
         erros = "\n".join(verificar(self.local).erros)
         self.assertIn("pede 'unidades'", erros)
         self.assertIn("comparacao 'area'", erros)
+
+
+class CensoSuas(unittest.TestCase):
+    BBOX = [-19.4475, -46.5405, -19.0445, -46.0812]
+    CAB = "IBGE;NU_IDENTIFICADOR;Latitude;Longitude;q0_1;q0_2;q0_3;q0_4;q0_6;q0_11;q0_12;q1_1"
+
+    def arquivo(self, pasta, linhas, cab=CAB):
+        arq = Path(pasta) / "suas.zip"
+        with zipfile.ZipFile(arq, "w") as z:
+            z.writestr("X/Censo_X_RH.csv", "nome do trabalhador")
+            z.writestr("X/Censo_X_Dados_Gerais.csv", "\n".join([cab, *linhas]).encode("cp1252"))
+        return arq
+
+    def test_coordenada_sem_a_virgula(self):
+        c = baixar_bases.coordenada_suas
+        self.assertEqual(c("-19.1905433", -19.45, -19.04), -19.1905433)
+        self.assertEqual(c("-1918973779909500", -19.45, -19.04), -19.1897378)
+        self.assertEqual(c("-4,62480103969574E+16", -46.55, -46.08), -46.2480104)
+        self.assertIsNone(c("-23.5", -19.45, -19.04), "fora do município")
+        self.assertIsNone(c("", -19.45, -19.04))
+        self.assertIsNone(c("0", -19.45, -19.04))
+
+    def test_so_acolhimento_de_pessoas_idosas(self):
+        linhas = ["315550;1;-19.19;-46.24;ABRIGO A;Rua;SIGILOSA;1;Centro;a@b.c;3499999999; Crianças / Adolescentes",
+                  "315550;2;-19.19;-46.24;CASA B;Rua;Augusta;10;São José;a@b.c;3499999999; Pessoas idosas",
+                  "315550;3;-19.19;-46.24;CASA C;Rua;SIGILOSA;2;Centro;;; Mulheres em situação de violência",
+                  "315550;4;-19.19;-46.24;CASA D;Rua;SIGILOSA;3;Centro;;;",
+                  "310000;5;-19.19;-46.24;OUTRO MUNICIPIO;Rua;X;1;Y;;; Pessoas idosas"]
+        with tempfile.TemporaryDirectory() as pasta:
+            unidades = baixar_bases.unidades_suas(self.arquivo(pasta, linhas), "315550", "Unidade de acolhimento", self.BBOX)
+        self.assertEqual(unidades, [["2", "CASA B", "Acolhimento para pessoas idosas", "Rua Augusta 10", "São José", -19.19, -46.24]])
+
+    def test_coordenada_perdida_e_formato_mudado(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            arq = self.arquivo(pasta, ["315550;9;-23.5;-46.24;CRAS;Rua;X;1;Y;;;"])
+            self.assertEqual(baixar_bases.unidades_suas(arq, "315550", "CRAS", self.BBOX)[0][-2:], ["", ""])
+            arq = self.arquivo(pasta, ["315550;9"], cab="IBGE;NU_IDENTIFICADOR")
+            with self.assertRaises(ValueError):
+                baixar_bases.unidades_suas(arq, "315550", "CRAS", self.BBOX)
+
+
+class ListaDoCnes(unittest.TestCase):
+    @staticmethod
+    def resposta(pagina):
+        return io.BytesIO(json.dumps({"estabelecimentos": pagina}).encode())
+
+    def test_para_quando_vem_outro_municipio(self):
+        for pagina in ([{"codigo_municipio": 260290, "codigo_cnes": 1}] * 20, []):
+            with mock.patch.object(baixar_bases, "abrir", side_effect=lambda url: self.resposta(pagina)) as abrir, \
+                    mock.patch.object(baixar_bases, "ESPERA_CNES", 0):
+                with self.assertRaises(ValueError):
+                    baixar_bases.base_cnes(Path("nao-usado"), {"municipio": {"ibge": "0000000"}}, False)
+                self.assertLessEqual(abrir.call_count, 3)
+
+    def test_pagina_vazia_no_meio_nao_encerra_a_lista(self):
+        """Em 11/2026 a segunda página veio vazia e a base de Rio Paranaíba ficou só com a primeira."""
+        def item(n):
+            return {"codigo_municipio": 315550, "codigo_cnes": n, "nome_fantasia": f"UBS {n}"}
+        respostas = [[item(n) for n in range(20)], [], [item(n) for n in range(20, 25)], []]
+        with tempfile.TemporaryDirectory() as pasta, mock.patch.object(baixar_bases, "ESPERA_CNES", 0), \
+                mock.patch.object(baixar_bases, "abrir", side_effect=[self.resposta(p) for p in respostas]):
+            self.assertIn("25 estabelecimentos",
+                          baixar_bases.base_cnes(Path(pasta), {"municipio": {"ibge": "3155504"}}, False))
 
 
 class ServidorAtrasado(unittest.TestCase):

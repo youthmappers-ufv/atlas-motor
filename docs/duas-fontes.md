@@ -72,9 +72,10 @@ python ../atlas-motor/scripts/baixar_bases.py --base cnes    # só uma (pode rep
 | `setores` | Malha de setores do Censo 2022 (IBGE), arquivo da UF | `setores/setores.geojson`: os setores do município | unidades da contagem |
 | `cnefe` | CNEFE do Censo 2022 (IBGE), arquivo do município | `cnefe/enderecos-por-setor.csv`: endereços por setor e por espécie | Edificações (`contagem`) |
 | `faces` | Base de Faces de Logradouros 2022 (IBGE), arquivo da UF | `faces/logradouros.csv` e `faces/faces.geojson` | Logradouros (`nomes`) |
+| `suas` | Censo SUAS 2025 (MDS), arquivos nacionais | `suas/unidades.csv`: CRAS, CREAS, centros de convivência e acolhimento para pessoas idosas | Assistência social (`itens`) |
 | `uf` | API de malhas do IBGE (contorno simplificado do estado) | `uf/uf.geojson` | nenhuma: encarte de localização dos mapas do município |
 
-Só o recorte do município entra no repositório, e só o que a comparação usa: do CNES não saem razão social, CNPJ ou CPF, telefone nem e-mail; do CNEFE saem só as contagens, nenhum endereço. Os arquivos originais ficam em `~/.cache/atlas-motor/bases` (os da UF servem a todos os municípios do estado; setores e faces de Minas Gerais somam cerca de 300 MB). `setores` deve vir antes de `cnefe`: cada endereço é contado no setor da malha publicada em que a sua coordenada cai, porque o código de setor do CNEFE é o da coleta e nem sempre existe na malha.
+Só o recorte do município entra no repositório, e só o que a comparação usa: do CNES não saem razão social, CNPJ ou CPF, telefone nem e-mail; do CNEFE saem só as contagens, nenhum endereço; do Censo SUAS não saem telefone, e-mail nem dados de trabalhadores, e as unidades de acolhimento de crianças e adolescentes, mulheres em situação de violência e outros públicos nunca são gravadas, porque a localização delas não deve ser divulgada. Os arquivos originais ficam em `~/.cache/atlas-motor/bases` (os da UF servem a todos os municípios do estado; setores e faces de Minas Gerais somam cerca de 300 MB). `setores` deve vir antes de `cnefe`: cada endereço é contado no setor da malha publicada em que a sua coordenada cai, porque o código de setor do CNEFE é o da coleta e nem sempre existe na malha.
 
 O Catálogo de Escolas do INEP continua a ser baixado à mão do painel do órgão e preparado com `preparar_base.py`.
 

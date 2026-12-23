@@ -162,6 +162,7 @@ Em `_construcao/livro/_gerado/` (fora do Git, refeito a cada construção):
 | Arquivo | Conteúdo |
 |---|---|
 | `<tema>.md` | prancha gerada inteira (todas as partes) |
+| `metodo.md` | *Como o atlas é feito*, com as bases, a distância e as hashtags do município |
 | `<tema>/mapa-municipio.md`, `<tema>/mapa-sede.md` | figuras dos mapas |
 | `<tema>/legenda.md`, `indicadores.md`, `lacunas.md`, `fonte.md` | legenda, tabela de indicadores, lacunas da base oficial (com o motivo provável), fonte e atribuição |
 | `figuras/<tema>-municipio.png`, `figuras/<tema>-sede.png` | mapas (PNG, 200 dpi) |
@@ -180,7 +181,7 @@ Todos rodam de dentro do repositório do município (ou com `--local <pasta>`). 
 | Comando | O que faz | Opções |
 |---|---|---|
 | `validar.py` | confere o repositório (configuração, temas, retratos, bases, curados, pranchas, identidade, dados pessoais, arquivos) | `--local` |
-| `baixar_bases.py` | baixa e prepara as bases oficiais federais (CNES, setores censitários, CNEFE, faces de logradouro) e o contorno do estado para o encarte dos mapas (`--base uf`), em `dados/oficiais/` | `--base <nome>` (repetível), `--de-novo`, `--local` |
+| `baixar_bases.py` | baixa e prepara as bases oficiais federais (CNES, setores censitários, CNEFE, faces de logradouro, Censo SUAS) e o contorno do estado para o encarte dos mapas (`--base uf`), em `dados/oficiais/` | `--base <nome>` (repetível), `--de-novo`, `--local` |
 | `baixar_osm.py` | baixa o retrato do OSM dos temas ativos e dos de fundo dos mapas (vias e localidades), com vias e rios cortados no limite | `--tema <id>` (repetível), `--todos`, `--local` |
 | `construir.py` | monta o livro em `_construcao/livro/` e, se pedido, renderiza | `--renderizar html\|pdf\|todos`, `--previa` (`--porta`, `--sem-navegador`), `--baixar`, `--sem-mapas`, `--local` |
 | `ativar_tema.py <id>` | muda a situação de um tema e cria a prancha | `--situacao planejado\|em-andamento\|publicado`, `--local` |

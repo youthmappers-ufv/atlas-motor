@@ -397,15 +397,69 @@ def distancia_geometria_m(lon: float, lat: float, geometria: dict) -> float:
                default=float("inf"))
 
 
+def _area_dentro_de(poligono: list, arestas_limite: list, linhas: int = 200) -> float:
+    """Fração (0 a 1) da área de um polígono que fica dentro do limite, por linhas de varredura:
+    em cada linha horizontal, compara os trechos do polígono com os do limite. Não depende de como
+    as bordas se cruzam nem falha quando o polígono usa a própria divisa como borda."""
+    ys = [p[1] for p in poligono[0]]
+    base, passo = min(ys), (max(ys) - min(ys)) / linhas
+    if not passo:
+        return 0.0
+
+    def trechos(arestas) -> list[list[tuple[float, float]]]:
+        xs = [[] for _ in range(linhas)]
+        for (x1, y1), (x2, y2) in arestas:
+            if y1 == y2:
+                continue
+            baixo, alto = min(y1, y2), max(y1, y2)
+            # linha k em base + (k + 0,5) * passo, no intervalo [baixo, alto)
+            for k in range(max(0, math.ceil((baixo - base) / passo - 0.5)),
+                           min(linhas, math.ceil((alto - base) / passo - 0.5))):
+                xs[k].append(x1 + (base + (k + 0.5) * passo - y1) * (x2 - x1) / (y2 - y1))
+        return [list(zip(sorted(x)[::2], sorted(x)[1::2])) for x in xs]
+
+    total = parte = 0.0
+    do_poligono = trechos([(a[:2], b[:2]) for anel in poligono for a, b in zip(anel, anel[1:])])
+    do_limite = trechos([(a, b) for a, b in arestas_limite if max(a[1], b[1]) >= base and min(a[1], b[1]) <= max(ys)])
+    for pol, lim in zip(do_poligono, do_limite):
+        total += sum(b - a for a, b in pol)
+        parte += sum(max(0.0, min(b, d) - max(a, c)) for a, b in pol for c, d in lim)
+    return parte / total if total else 0.0
+
+
+def area_dentro_m2(geometria: dict, indice: IndiceDeBordas) -> float:
+    """Área (m²) da parte da geometria que está dentro do limite. Só os polígonos perto da divisa
+    são medidos por varredura; os outros estão inteiros de um lado ou do outro."""
+    soma = 0.0
+    for pol in poligonos_de(geometria):
+        if not pol or len(pol[0]) < 4:
+            continue
+        area = area_m2({"type": "Polygon", "coordinates": pol})
+        if any(indice.perto(a, b) for a, b in zip(pol[0], pol[0][1:])):
+            area *= _area_dentro_de(pol, indice.arestas)
+        elif not dentro(*pol[0][0][:2], indice.aneis):
+            area = 0.0 if not indice.dentro_de(pol[0]) else area * _area_dentro_de(pol, indice.arestas)
+        soma += area
+    return soma
+
+
 class IndiceDeBordas:
     """Arestas dos anéis do limite numa grade, para achar depressa as que um segmento pode cruzar."""
 
     def __init__(self, aneis: list, celula: float = 0.01) -> None:
         self.aneis, self.celula, self.grade = aneis, celula, {}
-        for anel in aneis:
-            for a, b in zip(anel, anel[1:]):
-                for chave in self._celulas(a, b):
-                    self.grade.setdefault(chave, []).append((a, b))
+        self.arestas = [(a, b) for anel in aneis for a, b in zip(anel, anel[1:])]
+        for a, b in self.arestas:
+            for chave in self._celulas(a, b):
+                self.grade.setdefault(chave, []).append((a, b))
+
+    def perto(self, a, b) -> bool:
+        """O segmento a-b passa por alguma célula da grade que tem um pedaço do limite?"""
+        return any(chave in self.grade for chave in self._celulas(a, b))
+
+    def dentro_de(self, anel) -> bool:
+        """O limite está (ao menos em parte) dentro deste anel?"""
+        return any(dentro(*a, [anel]) for a in (limite[0] for limite in self.aneis))
 
     def _celulas(self, a, b):
         c = self.celula
@@ -505,9 +559,12 @@ ABREVIACOES = {
 
 
 def normalizar_nome(nome: str) -> str:
-    """Minúsculas, sem acentos e com as abreviações usuais expandidas."""
-    t = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode().lower()
+    """Minúsculas, sem acentos e com as abreviações usuais expandidas. As letras de qualquer
+    alfabeto ficam (sem elas, dois nomes em japonês virariam o mesmo texto vazio)."""
+    t = re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", nome))      # só os acentos
+    t = unicodedata.normalize("NFC", t).casefold()
     for padrao, troca in ABREVIACOES.items():
         t = re.sub(padrao, troca, t)
-    t = re.sub(r"[^a-z0-9 ]+", " ", t)
+    # Pontuação vira espaço; as marcas (vogais do hindi, do tailandês...) fazem parte da palavra.
+    t = "".join(c if c.isalnum() or unicodedata.category(c)[0] == "M" else " " for c in t)
     return re.sub(r"\s+", " ", t).strip()

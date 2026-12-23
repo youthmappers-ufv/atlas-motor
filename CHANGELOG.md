@@ -17,6 +17,22 @@ Cada versão é uma tag no `main`, criada só com o workflow *Testes do motor* v
 
 As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renumeradas para v0.1.0 e v0.2.0 antes de qualquer publicação.
 
+## v0.15.0 — 2026-12-23
+
+**Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py --base suas --base cnes` (cerca de 73 MB no cache) e confira o resultado antes do commit. Sem a base, a prancha de Assistência social continua saindo só com o OpenStreetMap e avisa que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`.
+
+- **Censo SUAS na prancha de Assistência social.** `baixar_bases.py --base suas` baixa a edição de 2025 (MDS) e grava CRAS, CREAS, centros de convivência e unidades de acolhimento para pessoas idosas do município, com nome, tipo, endereço e coordenada. A comparação é por itens. Coordenadas que perderam a vírgula decimal na base são recuperadas quando caem na caixa do município.
+- **Localização protegida.** As unidades de acolhimento de outros públicos (crianças e adolescentes, mulheres em situação de violência, entre outros) nunca são gravadas. Telefone, e-mail e a planilha de trabalhadores também ficam de fora.
+
+- **Correções.**
+  - Nomes em alfabeto não latino deixaram de ser tratados como iguais: antes viravam texto vazio e davam falso acerto na completude.
+  - `baixar_bases.py --base cnes` para com um erro claro quando o código do município não existe (a API ignora o filtro e devolvia o país inteiro).
+  - A lista do CNES podia ficar só com a primeira página (20 estabelecimentos) quando a API devolvia vazia a página seguinte: o fim da lista agora é confirmado, e o script avisa quando o total muda. **Baixe o CNES de novo** se o `fonte.toml` disser 20 estabelecimentos ou um múltiplo de 20.
+  - A área mapeada conta só a parte dentro do município; matas e represas que passam da divisa entravam inteiras. O valor pode cair um pouco nesta versão. Áreas sobrepostas ainda contam mais de uma vez.
+  - Localização e limites inclui a sede marcada como `place=city`, e `novo_local.py` dimensiona o recorte da sede pela população.
+  - Mobilidade e acessibilidade busca também estacionamentos, bicicletários, rodoviária e pontos de táxi (entram no próximo retrato do OSM).
+  - *Como o atlas é feito* sai com as bases, a distância e as hashtags do próprio município, em vez de um texto fixo.
+
 ## v0.14.0 — 2026-11-12
 
 **Ao atualizar o município:**

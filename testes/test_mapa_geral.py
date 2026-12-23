@@ -181,5 +181,23 @@ class ContornoDoEstado(unittest.TestCase):
                 baixar_bases.base_uf(Path(pasta) / "m", {"municipio": {"uf": "MG"}}, False)
 
 
+
+class Metodo(unittest.TestCase):
+    CONFIG = {"completude": {"distancia_max_m": 90}, "hashtags": {"programa": "#abc", "projeto": "#def"}}
+
+    def test_texto_do_municipio(self):
+        from types import SimpleNamespace as N
+
+        from construir import metodo
+        resumo = [(N(titulo="Saúde"), {"comparacao": {"modo": "itens", "fonte": {"nome": "Cadastro X"}}}),
+                  (N(titulo="Hidrografia"), {})]
+        texto = metodo(self.CONFIG, resumo)
+        for trecho in ("Saúde – Cadastro X", "90 metros", "`#abc #def`", "Nos demais temas"):
+            self.assertIn(trecho, texto)
+        self.assertNotIn("CNES", texto)
+        self.assertNotIn("INEP", texto)
+        self.assertIn("nenhuma prancha é comparada", metodo(self.CONFIG, resumo[1:]))
+
+
 if __name__ == "__main__":
     unittest.main()
