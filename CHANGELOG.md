@@ -17,7 +17,7 @@ Cada versão é uma tag no `main`, criada só com o workflow *Testes do motor* v
 
 As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renumeradas para v0.1.0 e v0.2.0 antes de qualquer publicação.
 
-## v0.16.0 — em preparação
+## v0.16.0 — 2026-12-23
 
 **Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py` (sem `--base`, baixa todas as bases do país) e confira o resultado antes do commit. Sem as bases novas, as pranchas de Meio ambiente, Hidrografia, Área rural, Cultura e Comércio avisam que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`. Releia também os textos das pranchas 6 e 8: água e estradas saíram delas (veja *Pranchas*).
 
@@ -44,7 +44,6 @@ As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renum
 
 - Classes de cor em quase todos os temas, para áreas, linhas e pontos, no PDF e no site. A legenda só traz as classes que aparecem, e a prancha ganhou uma tabela de objetos por classe. Uma regra `"!name"` casa quando a etiqueta falta.
 - A legenda saiu de cima do mapa para uma faixa abaixo dele. Os nomes não se sobrepõem mais, os símbolos encolhem quando são muitos, a escala usa números redondos e municípios compridos cabem na página.
-
 - **Pavimento** (Sistema viário): mapa e tabela de vias pavimentadas, sem pavimento e sem informação. É uma *vista*, um mapa a mais com outras classes, que qualquer tema pode ter (`[[tema.vista]]`).
 - **Densidade** (Edificações): objetos por km², em quadrículas (`densidade = true`).
 - **Gráfico de área por classe** (Uso do solo): satélite e OpenStreetMap lado a lado; sem a base do satélite, só o OpenStreetMap.
