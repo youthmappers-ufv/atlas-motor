@@ -41,6 +41,8 @@ RE_CPF = re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b")
 # de "tel", "fone", "cel", "whats"... O repositório do município é público.
 RE_TELEFONE = re.compile(r"(?<![\w/.-])(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?9?\d{4}[\s.-]\d{4}(?![\w-])")
 RE_TELEFONE_PALAVRA = re.compile(r"(?i)\b(tel|telefone|fone|cel|celular|whats(?:app)?|zap)\b\W{0,3}\d")
+# Consultório ou clínica com "Dr."/"Dra.": no CNES, o nome do profissional não entra.
+RE_CONSULTORIO = re.compile(r"(?i)\b(cons|consult[óo]rio|cl[íi]nica)\b.*\bdra?\b")
 RE_URL = re.compile(r"^https?://\S+$")
 RE_VERSAO = re.compile(r"^v\d+\.\d+\.\d+$")
 RE_SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -428,6 +430,9 @@ def verificar_dados_pessoais(rot: str, cab: list[str], linhas: list[dict], r: Re
             if RE_TELEFONE.search(valor) or RE_TELEFONE_PALAVRA.search(valor):
                 r.erro(f"[lgpd] {rot}:{n}: '{col}' parece conter um telefone (contato não entra no repositório; "
                        "telefone público de estabelecimento vai para o OSM)")
+            if RE_CONSULTORIO.search(valor):
+                r.aviso(f"[lgpd] {rot}:{n}: '{col}' parece ter nome de profissional de saúde (consultório de pessoa "
+                        "física entra só com a descrição genérica)")
 
 
 # ---------------------------------------------------------------- Pranchas

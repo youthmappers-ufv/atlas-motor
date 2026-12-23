@@ -238,6 +238,52 @@ class ListaDoCnes(unittest.TestCase):
                           baixar_bases.base_cnes(Path(pasta), {"municipio": {"ibge": "3155504"}}, False))
 
 
+class NomesDoCnes(unittest.TestCase):
+    """Consultório de pessoa física entra sem o nome do profissional (nomes inventados)."""
+
+    def nome(self, fantasia, natureza="4000", razao="", tipo=22, **outros):
+        return baixar_bases.nome_sem_profissional({"nome_fantasia": fantasia, "nome_razao_social": razao,
+                                                   "descricao_natureza_juridica_estabelecimento": natureza,
+                                                   "codigo_tipo_unidade": tipo, **outros})
+
+    def test_pessoa_fisica(self):
+        for fantasia, esperado in (("CONSULTORIO ODONTOLOGICO DRA FULANA DE TAL", "CONSULTORIO ODONTOLOGICO"),
+                                   ("CONSULTORIO ODONTOLOGICO FULANA E BELTRANA", "CONSULTORIO ODONTOLOGICO"),
+                                   ("Consultório de Psicologia da Fulana", "Consultório de Psicologia"),
+                                   ("DR. FULANO DE TAL", "CONSULTORIO"), ("FULANO DE TAL", "CONSULTORIO"),
+                                   ("CENTRO DE SAUDE INTEGRADO", "CENTRO DE SAUDE INTEGRADO")):
+            self.assertEqual(self.nome(fantasia), esperado)
+        self.assertEqual(self.nome("CLINICA FULANA", natureza=None), "CLINICA")
+
+    def test_empresa(self):
+        self.assertEqual(self.nome("CLINICA DRA. FULANA", "2062"), "CLINICA")
+        self.assertEqual(self.nome("CLINICA MOVIMENTO", "2062"), "CLINICA MOVIMENTO")
+        self.assertEqual(self.nome("FARMACIA BELTRANO", "2135", "BELTRANO DE TAL"), "FARMACIA")
+        self.assertEqual(self.nome("FARMACIA CENTRAL", "2135", "BELTRANO DE TAL"), "FARMACIA CENTRAL")
+
+    def test_homenagem_em_unidade_publica_fica(self):
+        self.assertEqual(self.nome("UBS DR FULANO DE TAL", "1244", tipo=2), "UBS DR FULANO DE TAL")
+        self.assertEqual(self.nome("HOSPITAL DR FULANO", "3999", tipo=5), "HOSPITAL DR FULANO")
+
+    def test_nome_nao_chega_ao_arquivo(self):
+        item = {"codigo_municipio": 315550, "codigo_cnes": 1, "nome_fantasia": "CONSULTORIO DRA FULANA",
+                "nome_razao_social": "FULANA DE TAL", "descricao_natureza_juridica_estabelecimento": "4000"}
+        with tempfile.TemporaryDirectory() as pasta, mock.patch.object(baixar_bases, "ESPERA_CNES", 0), \
+                mock.patch.object(baixar_bases, "abrir",
+                                  side_effect=lambda url: io.BytesIO(json.dumps({"estabelecimentos": [item]}).encode())):
+            aviso = baixar_bases.base_cnes(Path(pasta), {"municipio": {"ibge": "3155504"}}, False)
+            gravado = "".join(p.read_text(encoding="utf-8") for p in Path(pasta).rglob("*") if p.is_file())
+        self.assertNotIn("FULANA", gravado)
+        self.assertIn("1 sem o nome do profissional", aviso)
+
+    def test_validador_avisa(self):
+        import validar
+        r = validar.Relatorio()
+        validar.verificar_dados_pessoais("x.csv", ["nome"], [{"nome": "Consultório Odontológico Dra. Fulana"},
+                                                             {"nome": "UBS DR FULANO"}, {"nome": "CLINICA MOVIMENTO"}], r)
+        self.assertEqual((len(r.avisos), len(r.erros)), (1, 0))
+
+
 class ServidorAtrasado(unittest.TestCase):
     """baixar_osm: resposta com a base velha não é aceita se outro servidor está em dia."""
 

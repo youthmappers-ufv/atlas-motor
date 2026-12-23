@@ -18,7 +18,7 @@ Bases (todas públicas, de órgãos federais; nada é copiado delas para o OpenS
 
 O que entra no repositório é só o recorte do município e só o que a comparação usa:
 do CNES saem código, nome fantasia, tipo e coordenada (nunca razão social, CNPJ ou CPF,
-telefone e e-mail); do Censo SUAS, nome, tipo, endereço e coordenada; do CNEFE, só as contagens por setor (nenhum endereço).
+telefone e e-mail; consultório de pessoa física fica sem o nome do profissional); do Censo SUAS, nome, tipo, endereço e coordenada; do CNEFE, só as contagens por setor (nenhum endereço).
 
 Os arquivos originais ficam num cache fora do repositório (~/.cache/atlas-motor/bases ou
 ATLAS_MOTOR_CACHE), para não serem baixados de novo; os do estado inteiro (setores, faces)
@@ -42,6 +42,7 @@ import sqlite3
 import struct
 import sys
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 import zipfile
@@ -127,6 +128,53 @@ def r7(v: float) -> float:
 
 
 # ---------------------------------------------------------------- CNES
+# Palavras que descrevem o serviço: o que sobra do nome de um consultório de pessoa física.
+PALAVRAS_DE_SERVICO = frozenset("""
+    a ambulatorio ambulatorial analises assistencia atendimento avancado bucal cardiologia centro clinica clinicas
+    clinico clinicos cons consultorio consultorios da das de dental dentaria dentario dermatologia diagnostico do dos e
+    em enfermagem especialidades especializado especializada estetica exames farmacia fisioterapia fisioterapico
+    fonoaudiologia geral ginecologia imagem infantil integrada integrado laboratorio medica medicas medicina medico
+    medicos nutricao nutricional oculista odonto odontologia odontologica odontologicas odontologico odontologicos
+    oftalmologia oftalmologico ortodontia ortopedia pediatria pediatrico policlinica posto pronto protese psicologia
+    psicologico psicopedagogia psiquiatria radiologia reabilitacao saude servico servicos terapia terapias unidade
+    vacinas veterinaria""".split())
+LIGACOES = frozenset("a da das de do dos e em".split())
+TITULOS = frozenset("dr dra drs dras doutor doutora".split())
+
+
+def nome_sem_profissional(e: dict) -> str:
+    """Nome fantasia do CNES sem o nome do profissional.
+
+    Pessoa física (natureza jurídica 4xxx, ou sem natureza nem CNPJ): ficam só as palavras de serviço do
+    começo; na dúvida, um nome comercial também sai. Empresário individual (2135): corta na primeira palavra
+    que também está na razão social, que é o nome da pessoa. Empresas (2xxx): corta no título (Dr., Dra.).
+    Órgãos públicos e entidades ficam como estão: "UBS Dr. Fulano" é homenagem, e o nome do lugar.
+    """
+    nome = (e.get("nome_fantasia") or "").strip()
+    natureza = str(e.get("descricao_natureza_juridica_estabelecimento") or "").strip()
+    fisica = natureza.startswith("4") or not (natureza or e.get("numero_cnpj") or e.get("numero_cnpj_entidade"))
+    if not fisica and not natureza.startswith("2"):
+        return nome
+
+    def simples(texto: str) -> list[str]:
+        sem_acento = unicodedata.normalize("NFD", texto.lower())
+        return re.findall(r"[a-z0-9]+", "".join(c for c in sem_acento if not unicodedata.combining(c)))
+
+    dono = set(simples(e.get("nome_razao_social") or "")) if natureza == "2135" else set()
+    palavras, fica = nome.split(), []
+    for palavra in palavras:
+        partes = simples(palavra)
+        servico = all(p in PALAVRAS_DE_SERVICO for p in partes)
+        if any(p in TITULOS or (p in dono and p not in PALAVRAS_DE_SERVICO) for p in partes) or (fisica and not servico):
+            break
+        fica.append(palavra)
+    if len(fica) == len(palavras):
+        return nome
+    while fica and all(p in LIGACOES for p in simples(fica[-1])):
+        fica.pop()
+    return " ".join(fica) or ("CONSULTORIO" if str(e.get("codigo_tipo_unidade")) == "22" else "ESTABELECIMENTO DE SAUDE")
+
+
 def base_cnes(local: Path, config: dict, de_novo: bool) -> str:
     ibge6 = str(config["municipio"]["ibge"])[:6]
     itens, inicio = [], 0
@@ -151,11 +199,13 @@ def base_cnes(local: Path, config: dict, de_novo: bool) -> str:
     if not itens:
         raise ValueError(f"nenhum estabelecimento do município {ibge6} no CNES: confira municipio.ibge")
     ativos = [e for e in itens if not e.get("codigo_motivo_desabilitacao_estabelecimento")]
-    linhas = []
+    linhas, sem_nome = [], 0
     for e in sorted(ativos, key=lambda e: int(e["codigo_cnes"])):
         lat, lon = e.get("latitude_estabelecimento_decimo_grau"), e.get("longitude_estabelecimento_decimo_grau")
         endereco = " ".join(str(x).strip() for x in (e.get("endereco_estabelecimento"), e.get("numero_estabelecimento")) if x)
-        linhas.append([e["codigo_cnes"], (e.get("nome_fantasia") or "").strip(), e.get("codigo_tipo_unidade") or "",
+        nome = nome_sem_profissional(e)
+        sem_nome += nome != (e.get("nome_fantasia") or "").strip()
+        linhas.append([e["codigo_cnes"], nome, e.get("codigo_tipo_unidade") or "",
                        e.get("descricao_esfera_administrativa") or "", endereco, (e.get("bairro_estabelecimento") or "").strip(),
                        "" if lat is None else r7(float(lat)), "" if lon is None else r7(float(lon))])
     pasta = local / "dados" / "oficiais" / "cnes"
@@ -171,9 +221,12 @@ def base_cnes(local: Path, config: dict, de_novo: bool) -> str:
         "arquivo": "estabelecimentos.csv",
         "observacao": (f"Baixado pela API para o município {ibge6} por baixar_bases.py: {len(itens)} estabelecimentos, "
                        f"mantidos os {len(ativos)} sem motivo de desabilitação. Ficam só código, nome fantasia, tipo, esfera, "
-                       "endereço e coordenada (saem razão social, CNPJ/CPF, telefone e e-mail)."),
+                       "endereço e coordenada (saem razão social, CNPJ/CPF, telefone e e-mail)."
+                       + (f" Em {sem_nome}, de pessoa física ou com nome de profissional, ficou só a descrição genérica."
+                          if sem_nome else "")),
     }, {"id": "codigo_cnes", "nome": "estabelecimento", "lat": "latitude", "lon": "longitude"})
     return (f"cnes: {len(ativos)} estabelecimentos ativos (de {len(itens)})"
+            + (f"; {sem_nome} sem o nome do profissional: confira se restou algum" if sem_nome else "")
             + (f"; antes eram {antes}: confira a diferença antes do commit" if antes and antes != len(ativos) else ""))
 
 

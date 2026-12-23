@@ -17,6 +17,13 @@ Cada versão é uma tag no `main`, criada só com o workflow *Testes do motor* v
 
 As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renumeradas para v0.1.0 e v0.2.0 antes de qualquer publicação.
 
+## v0.15.1 — 2026-12-23
+
+**Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py --base cnes` e confira os nomes antes do commit.
+
+- **CNES sem nome de profissional.** `baixar_bases.py --base cnes` gravava o nome fantasia como vinha, e consultório de pessoa física costuma levar o nome de quem atende. Agora fica só a descrição genérica ("CONSULTORIO ODONTOLOGICO"), e o script diz em quantos cortou. Na dúvida, um nome comercial de pessoa física também sai. Unidades públicas e entidades com nome de homenageado não mudam.
+- **`validar.py` avisa** quando um CSV tem consultório ou clínica com "Dr." ou "Dra." no nome.
+
 ## v0.15.0 — 2026-12-23
 
 **Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py --base suas --base cnes` (cerca de 73 MB no cache) e confira o resultado antes do commit. Sem a base, a prancha de Assistência social continua saindo só com o OpenStreetMap e avisa que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`.
