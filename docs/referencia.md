@@ -7,10 +7,15 @@ Todos os arquivos de configuração e todos os comandos. Para o passo a passo, v
 ```toml
 [municipio]
 nome = "Rio Paranaíba"
-uf = "MG"
-ibge = "3155504"                 # código IBGE (7 dígitos)
-osm_relacao = 314621             # relação do limite municipal no OSM (admin_level=8)
-wikidata = "Q22065225"
+uf = "MG"                        # só no Brasil
+ibge = "3155504"                 # só no Brasil: código IBGE (7 dígitos)
+osm_relacao = 314621             # relação do limite municipal no OSM
+wikidata = "Q22065225"           # fora do Brasil, é de onde vem a população
+# Fora do Brasil, no lugar de uf e ibge:
+#   pais = "PT"                  # ISO 3166-1, duas letras (padrão: BR)
+#   regiao = "Leiria"            # estado, província ou distrito
+#   regiao_osm = 5011694         # relação da região no OSM (encarte dos mapas)
+#   codigo_oficial = "1012"      # opcional
 bbox = [-19.45, -46.54, -19.04, -46.08]          # [sul, oeste, norte, leste], graus (WGS 84)
 sede_bbox = [-19.2115, -46.26, -19.1815, -46.2265]  # recorte dos mapas da sede
 
@@ -43,7 +48,7 @@ instituicao = "Universidade Federal de Viçosa — Campus Rio Paranaíba"
 registro = "RAEX PRJ-211/2026"   # opcional, no rodapé
 ```
 
-O validador exige `municipio` (nome, uf, ibge, osm_relacao, bbox, sede_bbox), `motor.versao` no formato `vX.Y.Z` e igual à dos workflows, as duas hashtags com `#`, `publicacao.slug` em minúsculas e hífen, `hospedagem` válida e `url` válida com `pages`. Também avisa se falta o `CITATION.cff` ou se ele não traz o título do atlas e o sobrenome da coordenação.
+O validador exige `municipio` (nome, osm_relacao, bbox, sede_bbox; no Brasil, também uf e ibge), `motor.versao` no formato `vX.Y.Z` e igual à dos workflows, as duas hashtags com `#`, `publicacao.slug` em minúsculas e hífen, `hospedagem` válida e `url` válida com `pages`. Também avisa se falta o `CITATION.cff` ou se ele não traz o título do atlas e o sobrenome da coordenação.
 
 ## `temas.toml` (município)
 
@@ -58,6 +63,7 @@ referencia = "inep"              # opcional: pasta em dados/oficiais/ ou "intern
 cor = "#304068"                  # opcional: cor no mapa
 mapa = "pontos"                  # opcional: pontos | linhas | areas
 indicadores = ["servico"]        # opcional: "servico", "vias", "linhas", "areas"
+revisado = "2027-01-15"          # opcional: data em que a equipe conferiu o texto-modelo da prancha
 
 [[tema.uso-do-solo.classe]]      # opcional: classes de cor do mapa (trocam as do catálogo)
 rotulo = "Café"                  # nome na legenda
@@ -88,6 +94,9 @@ recorte = "ambos"                # municipio | sede | ambos
 cor = "#304068"                  # #RRGGBB
 mapa = "pontos"                  # pontos | linhas | areas
 indicadores = ["servico"]        # [] | "servico" | "vias" | "linhas" | "areas"
+paises = ["BR"]                  # opcional: onde a base existe; nos demais países o tema fica "interno"
+nome = true                      # opcional: objetos do tema costumam ter nome; a falta conta como lacuna
+texto = "Escolas, creches..."    # texto-modelo da abertura da prancha
 
 [[tema.classe]]                  # opcional, repetível: classes de cor do mapa do tema
 rotulo = "Lavoura"
@@ -95,7 +104,11 @@ cor = "#E3B23C"
 filtro = ["landuse=farmland|greenhouse_horticulture"]
 ```
 
-Com classes, cada área é pintada pela primeira classe cuja regra casa com as etiquetas do objeto, e a legenda lista as classes que aparecem; o que não casa fica na cor do tema, como "Outros usos". As regras têm a mesma forma do `filtro_osm` das bases oficiais.
+Com classes, cada objeto (área, linha ou ponto) é pintado pela primeira classe cuja regra casa com as etiquetas do objeto, e a legenda lista as classes que aparecem; o que não casa fica na cor do tema, como "Outros". As regras têm a mesma forma do `filtro_osm` das bases oficiais: `chave=valor|valor`, só `chave` (qualquer valor) ou `!chave` (a etiqueta falta).
+
+## `catalogo/programa.toml` (motor)
+
+Quem faz os atlas: `autoria`, `instituicao`, `coordenacao`, `coordenacao_orcid`, `organizacao` (dona dos repositórios no GitHub), `hashtag_programa` e `hashtag_projeto`. `novo_local.py` copia esses dados para o repositório do município. Outro grupo cria o seu arquivo no mesmo formato e usa `novo_local.py --programa <arquivo>`.
 
 Consultas (`catalogo/consultas/<id>.overpassql` e `consultas/` do município) são Overpass QL com `{{bbox}}` em cada linha; o motor troca pela caixa do município, baixa com `out geom` e recorta pelo limite. Uma consulta de mesmo nome em `consultas/` do município substitui a do catálogo.
 
@@ -120,6 +133,11 @@ nome = "escola"
 lat = "latitude"
 lon = "longitude"
 ```
+
+Duas bases não são de comparação e dispensam `[colunas]`:
+
+- `papel = "perfil"`: o CSV traz `chave,indicador,valor,unidade,ano` e alimenta o quadro do município na prancha 1.
+- `papel = "contexto"`: uma tabela mostrada na prancha de `tema`, com `titulo`, `nota` (opcional) e `tabela`, a lista de colunas: `[{coluna = "classe", titulo = "Classe"}, {coluna = "hectares", titulo = "Área (ha)", casas = 0}]`. Com `medida_osm = "ha"` e uma coluna `filtro_osm` no CSV (regras separadas por `;`), cada linha mostra também a área que o OpenStreetMap já tem.
 
 ## Esquemas de dados curados
 
@@ -164,6 +182,8 @@ Em `_construcao/livro/_gerado/` (fora do Git, refeito a cada construção):
 | `<tema>.md` | prancha gerada inteira (todas as partes) |
 | `metodo.md` | *Como o atlas é feito*, com as bases, a distância e as hashtags do município |
 | `<tema>/mapa-municipio.md`, `<tema>/mapa-sede.md` | figuras dos mapas |
+| `<tema>/perfil.md`, `classes.md`, `prioridades.md`, `contexto.md`, `campo.md`, `eventos.md` | quadro do município (só na prancha 1), objetos por classe, o que falta mapear, quadros de contexto, conferência em campo e calendário de eventos (só em Cultura); vazios sem dado |
+| `<tema>/abertura.md` | texto-modelo da prancha; não entra em `<tema>.md` |
 | `<tema>/legenda.md`, `indicadores.md`, `lacunas.md`, `fonte.md` | legenda, tabela de indicadores, lacunas da base oficial (com o motivo provável), fonte e atribuição |
 | `figuras/<tema>-municipio.png`, `figuras/<tema>-sede.png` | mapas (PNG, 200 dpi) |
 | `mapa-geral.md`, `downloads/mapa-geral.json` | o mapa geral do site e o índice das suas camadas (uma por prancha ativa: arquivo, cor, tamanho, classes e, havendo base oficial, a comparação) |
@@ -181,7 +201,7 @@ Todos rodam de dentro do repositório do município (ou com `--local <pasta>`). 
 | Comando | O que faz | Opções |
 |---|---|---|
 | `validar.py` | confere o repositório (configuração, temas, retratos, bases, curados, pranchas, identidade, dados pessoais, arquivos) | `--local` |
-| `baixar_bases.py` | baixa e prepara as bases oficiais federais (CNES, setores censitários, CNEFE, faces de logradouro, Censo SUAS) e o contorno do estado para o encarte dos mapas (`--base uf`), em `dados/oficiais/` | `--base <nome>` (repetível), `--de-novo`, `--local` |
+| `baixar_bases.py` | baixa e prepara as bases que valem no país do município, em `dados/oficiais/`. Brasil: `cnes`, `setores`, `cnefe`, `faces`, `suas`, `bc250`, `pam`, `aneel`. Qualquer país: `uf` (contorno da região para o encarte), `perfil` (população), `worldcover` (cobertura do solo) | `--base <nome>` (repetível), `--de-novo`, `--local` |
 | `baixar_osm.py` | baixa o retrato do OSM dos temas ativos e dos de fundo dos mapas (vias e localidades), com vias e rios cortados no limite | `--tema <id>` (repetível), `--todos`, `--local` |
 | `construir.py` | monta o livro em `_construcao/livro/` e, se pedido, renderiza | `--renderizar html\|pdf\|todos`, `--previa` (`--porta`, `--sem-navegador`), `--baixar`, `--sem-mapas`, `--local` |
 | `ativar_tema.py <id>` | muda a situação de um tema e cria a prancha | `--situacao planejado\|em-andamento\|publicado`, `--local` |
@@ -193,7 +213,7 @@ Todos rodam de dentro do repositório do município (ou com `--local <pasta>`). 
 | `serie_historica.py` | refaz a série dos indicadores a partir dos retratos no Git | `--saida <csv>`, `--local` |
 | `citacao_repositorio.py` | regrava, a partir do `atlas.toml`, o `CITATION.cff`, o `.zenodo.json` (município público), a fileira de badges e a seção "Como citar" do README | `--organizacao`, `--local` |
 | `notas_versao.py <tag>` | (motor) notas da versão tiradas do CHANGELOG; diz se a tag dispara o release sozinha | `--automatico` |
-| `novo_local.py` | cria o repositório de um município novo | `--nome`, `--ibge`, `--uf`, `--slug`, `--destino`, `--baixar`, `--git`, `--organizacao`, `--privado`; sem rede: `--sem-rede --relacao --bbox= --sede-bbox= --wikidata` |
+| `novo_local.py` | cria o repositório de um município novo | `--ibge`, `--relacao` ou `--nome` com `--pais`; `--regiao` (ou `--uf`), `--codigo`, `--programa`, `--slug`, `--destino`, `--baixar`, `--git`, `--organizacao`, `--privado`; sem rede: `--sem-rede --relacao --bbox= --sede-bbox= --wikidata` |
 
 Variáveis de ambiente: `ATLAS_MOTOR_CACHE` (pasta do cache de versões), `ATLAS_MOTOR_ATUAL=1` (o mesmo que `--motor-atual`), `ATLAS_VERSAO` (texto da versão na capa; o CI usa a tag).
 
