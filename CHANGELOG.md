@@ -17,6 +17,12 @@ Cada versão é uma tag no `main`, criada só com o workflow *Testes do motor* v
 
 As duas primeiras versões foram numeradas inicialmente como v1.0 e v1.1 e renumeradas para v0.1.0 e v0.2.0 antes de qualquer publicação.
 
+## v0.16.1 — 2026-12-23
+
+**Ao atualizar o município:** nada além da versão do motor.
+
+- **Workflows no Node 24.** `actions/checkout` v7, `actions/setup-python` v7 e `actions/upload-artifact` v7 substituem versões feitas para o Node 20, que o GitHub está aposentando. O que os workflows fazem não muda.
+
 ## v0.16.0 — 2026-12-23
 
 **Ao atualizar o município:** rode `python ../atlas-motor/scripts/baixar_bases.py` (sem `--base`, baixa todas as bases do país) e confira o resultado antes do commit. Sem as bases novas, as pranchas de Meio ambiente, Hidrografia, Área rural, Cultura e Comércio avisam que a base não foi carregada; quem não quiser a comparação declara `referencia = "interno"` no `temas.toml`. Releia também os textos das pranchas 6 e 8: água e estradas saíram delas (veja *Pranchas*).

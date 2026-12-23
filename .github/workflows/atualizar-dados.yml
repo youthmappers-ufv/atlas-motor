@@ -13,18 +13,18 @@ jobs:
   atualizar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: local
       - name: Versão do motor declarada pelo município
         id: motor
         run: echo "versao=$(python3 -c "import tomllib; print(tomllib.load(open('local/atlas.toml','rb'))['motor']['versao'])")" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: youthmappers-ufv/atlas-motor
           ref: ${{ steps.motor.outputs.versao }}
           path: motor
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
       - name: Baixar o retrato do OSM
