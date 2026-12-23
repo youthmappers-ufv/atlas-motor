@@ -54,7 +54,7 @@ jobs:
           echo "baixar=$baixar" >> "$GITHUB_OUTPUT"
           echo "pasta=$(echo "$ref" | tr '/' '-')" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.alvo.outputs.ref }}
           path: local
@@ -70,13 +70,13 @@ jobs:
           print(f"hospedagem={c['publicacao'].get('hospedagem', 'artefato')}")
           print(f"dominio={c['publicacao'].get('dominio', '')}")
           PY
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: youthmappers-ufv/atlas-motor
           ref: ${{ steps.local.outputs.motor }}
           path: motor
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -173,7 +173,7 @@ jobs:
             --verify-tag --title "Atlas $TAG" --notes-file _construcao/livro/_gerado/notas.md
 
       - name: Guardar site e PDF como artefato
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: atlas-${{ steps.local.outputs.slug }}-${{ github.run_number }}
           path: local/_construcao/livro/_site
